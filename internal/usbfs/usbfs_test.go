@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/unix"
 
@@ -160,12 +161,12 @@ func TestTimeoutMsContextAlreadyDone(t *testing.T) {
 // a real address.
 func TestBufferPointer(t *testing.T) {
 	p, keep := bufferPointer(nil)
-	if p == nil || len(keep) != 1 {
-		t.Errorf("bufferPointer(nil) = %v, %v; want a 1-byte scratch buffer", p, keep)
+	if p == nil || len(keep) != 1 || p != unsafe.Pointer(&keep[0]) {
+		t.Errorf("bufferPointer(nil) = %v, %v; want pointer to a 1-byte scratch buffer", p, keep)
 	}
 	data := []byte{1, 2, 3}
 	p, keep = bufferPointer(data)
-	if p == nil || &keep[0] != &data[0] {
+	if p == nil || &keep[0] != &data[0] || p != unsafe.Pointer(&data[0]) {
 		t.Error("bufferPointer did not point at the caller's buffer")
 	}
 }
