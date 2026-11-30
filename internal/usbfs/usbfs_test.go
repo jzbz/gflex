@@ -3,6 +3,7 @@ package usbfs
 import (
 	"context"
 	"errors"
+	"math"
 	"os"
 	"strings"
 	"testing"
@@ -130,6 +131,14 @@ func TestTimeoutMs(t *testing.T) {
 	// A caller timeout shorter than the deadline wins.
 	if ms, err := timeoutMs(ctx2, 5*time.Millisecond); err != nil || ms != 5 {
 		t.Errorf("timeoutMs(5ms under a 40ms deadline) = %d, %v; want 5, nil", ms, err)
+	}
+
+	// Near-MaxInt64 durations must clamp to maxTimeoutMs instead of wrapping
+	// signed int64 during millisecond round-up and collapsing to 1 ms.
+	for _, d := range []time.Duration{math.MaxInt64, math.MaxInt64 - 1, math.MaxInt64 - time.Millisecond + 1} {
+		if ms, err := timeoutMs(background, d); err != nil || ms != maxTimeoutMs {
+			t.Errorf("timeoutMs(%d) = %d, %v; want %d, nil", d, ms, err, maxTimeoutMs)
+		}
 	}
 }
 

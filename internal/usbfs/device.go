@@ -836,6 +836,11 @@ func timeoutMs(ctx context.Context, timeout time.Duration) (uint32, error) {
 	if eff <= 0 {
 		eff = DefaultTimeout
 	}
+	// Clamp before rounding up so eff + (time.Millisecond - 1) cannot wrap
+	// signed int64 and collapse to 1 ms.
+	if eff >= time.Duration(maxTimeoutMs)*time.Millisecond {
+		return maxTimeoutMs, nil
+	}
 	// Round up: a sub-millisecond budget must not become 0, which usbfs reads
 	// as "block forever".
 	ms := (int64(eff) + int64(time.Millisecond) - 1) / int64(time.Millisecond)
