@@ -343,3 +343,30 @@ func TestMonitorLoopDrainsWhatIsBufferedWhenTheContextEnds(t *testing.T) {
 		}
 	}
 }
+
+func TestMonitorRefusesNegativeForDuration(t *testing.T) {
+	clearGflexEnv(t)
+	var stdout, stderr bytes.Buffer
+	opened := false
+	app := &App{
+		stdout: &stdout,
+		stderr: &stderr,
+		stdin:  strings.NewReader(""),
+		testTransport: func(context.Context) (proto.Transport, string, error) {
+			opened = true
+			return nil, "", errors.New("should not open transport")
+		},
+	}
+	root := NewRootCommand(app)
+	root.SetArgs([]string{"monitor", "--for", "-1s", "--dry-run"})
+	err := root.ExecuteContext(context.Background())
+	if err == nil {
+		t.Fatal("`monitor --for -1s` was accepted")
+	}
+	if code := ExitCode(err); code != ExitUsage {
+		t.Errorf("ExitCode = %d, want ExitUsage (%d): %v", code, ExitUsage, err)
+	}
+	if opened {
+		t.Error("transport was opened despite negative --for duration")
+	}
+}

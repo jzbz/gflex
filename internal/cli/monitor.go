@@ -43,6 +43,9 @@ func newMonitorCommand(app *App) *cobra.Command {
 			"With --json this streams one object per line rather than a single document.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if duration < 0 {
+				return codedf(ExitUsage, "--for must not be negative, got %s", duration)
+			}
 			if app.DryRun {
 				f := app.newFormatter()
 				f.Note("monitor sends nothing, so --dry-run has nothing to show.")
