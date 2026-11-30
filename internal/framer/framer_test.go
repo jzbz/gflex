@@ -1272,8 +1272,10 @@ func TestFramerSecondCloseIsAlsoABarrier(t *testing.T) {
 			t.Errorf("first Close: %v", err)
 		}
 	}()
-	// Racing the first Close is the point: this one must not return early just
-	// because closed is already set.
+	// Wait until the first Close has set closed and invoked tr.Close() while
+	// the reader is still blocked in its 50ms read, so this call deterministically
+	// exercises the second-caller barrier path.
+	<-tr.closed
 	if err := f.Close(); err != nil {
 		t.Fatalf("second Close: %v", err)
 	}
