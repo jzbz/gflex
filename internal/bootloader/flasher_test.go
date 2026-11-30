@@ -223,6 +223,12 @@ func TestFlashACKMode(t *testing.T) {
 	if len(dev.sent) != ChunksPerPage+1 {
 		t.Errorf("sent %d frames, want %d", len(dev.sent), ChunksPerPage+1)
 	}
+	if dev.inReads != ChunksPerPage+1 {
+		t.Errorf("read %d ACKs, want %d (one per chunk plus commit)", dev.inReads, ChunksPerPage+1)
+	}
+	if len(dev.inQueue) != 0 {
+		t.Errorf("%d queued ACKs left unread", len(dev.inQueue))
+	}
 }
 
 // In ACK mode a silent device must fail rather than corrupt the image quietly.
