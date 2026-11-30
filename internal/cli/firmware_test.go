@@ -1311,6 +1311,11 @@ func TestAnInterruptedDisconnectWaitIsNotReportedAsATimeout(t *testing.T) {
 	cancel()
 
 	app, _, errOut := newFlashTestApp()
+	transportOpens := 0
+	app.testTransport = func(context.Context) (proto.Transport, string, error) {
+		transportOpens++
+		return nil, "", errors.New("stubbed: no device")
+	}
 	err := app.confirmJump(ctx, app.newFormatter(), "VFX-0001", interrupted)
 	if err == nil {
 		t.Fatal("an interrupted confirmation was reported as a confirmed jump")
@@ -1324,6 +1329,9 @@ func TestAnInterruptedDisconnectWaitIsNotReportedAsATimeout(t *testing.T) {
 	if said := errOut.String(); strings.Contains(said, "could not identify") {
 		t.Errorf("the dead context was used for a diagnostic read: %q", said)
 	}
+	if transportOpens != 0 {
+		t.Errorf("dead context attempted %d diagnostic transport opens, want 0", transportOpens)
+	}
 
 	// The timeout it really is must keep its own wording, or the branch above
 	// would have swallowed the case it exists to distinguish.
@@ -1334,6 +1342,9 @@ func TestAnInterruptedDisconnectWaitIsNotReportedAsATimeout(t *testing.T) {
 	err = app.confirmJump(context.Background(), app.newFormatter(), "VFX-0001", timedOut)
 	if err == nil || !strings.Contains(err.Error(), "did not disconnect") {
 		t.Errorf("a genuine timeout no longer says the jump was unconfirmed: %v", err)
+	}
+	if transportOpens != 1 {
+		t.Errorf("genuine timeout attempted %d diagnostic transport opens, want 1", transportOpens)
 	}
 
 	errOut.Reset()
