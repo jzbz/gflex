@@ -226,6 +226,9 @@ func TestMonitorDroppedFramesNeverReachTheFrameChannel(t *testing.T) {
 	if !strings.Contains(out.String(), "drop") {
 		t.Errorf("the monitor printed no drop line for a malformed frame:\n%s", out.String())
 	}
+	if strings.Contains(out.String(), " rx ") {
+		t.Errorf("a malformed frame also reached Frames() as an rx line:\n%s", out.String())
+	}
 }
 
 // idleTransport reads nothing until it is closed, and reports err from Close --
