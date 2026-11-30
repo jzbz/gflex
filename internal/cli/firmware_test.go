@@ -998,13 +998,7 @@ func TestPageSizeFlagUsageErrors(t *testing.T) {
 	})
 }
 
-// TestPageSizeIsPlainDecimal pins the base the flag is parsed in. It was
-// registered with pflag's IntVar, which calls strconv.ParseInt(s, 0, ...) --
-// Go literal syntax -- so `--page-size 0200` meant octal 128. Both 128 and 200
-// are geometries the loader accepts, so nothing downstream could catch the
-// substitution, on the one flag whose wrong value can flash and even verify
-// cleanly (SPEC.md §10.2, §14.12). Restoring IntVar makes the page count 4 in
-// the first subtest and accepts the hex spelling in the second.
+// TestCRCIsNotSilentlyOctal checks that --crc rejects leading-zero octal syntax.
 // --crc is compared, never applied, so a misparse does not fail loudly: it can
 // match what the device answers for a reason the user never intended. pflag's
 // base-0 integer flag read `--crc 017` as 15.
@@ -1070,6 +1064,13 @@ func TestCRCIsNotSilentlyOctal(t *testing.T) {
 	})
 }
 
+// TestPageSizeIsPlainDecimal pins the base the flag is parsed in. It was
+// registered with pflag's IntVar, which calls strconv.ParseInt(s, 0, ...) --
+// Go literal syntax -- so `--page-size 0200` meant octal 128. Both 128 and 200
+// are geometries the loader accepts, so nothing downstream could catch the
+// substitution, on the one flag whose wrong value can flash and even verify
+// cleanly (SPEC.md §10.2, §14.12). Restoring IntVar makes the page count 4 in
+// the first subtest and accepts the hex spelling in the second.
 func TestPageSizeIsPlainDecimal(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "fw.bin")
 	if err := os.WriteFile(path, bytes.Repeat([]byte{0x77}, 400), 0o600); err != nil {
