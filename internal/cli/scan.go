@@ -63,6 +63,12 @@ func newScanCommand(app *App) *cobra.Command {
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return app.run(cmd, func(ctx context.Context, f Formatter) error {
+				if wait <= 0 {
+					return codedf(ExitUsage, "--wait must be positive, got %s", wait)
+				}
+				if settle < 0 {
+					return codedf(ExitUsage, "--settle must not be negative, got %s", settle)
+				}
 				var wantV, wantA float64
 				haveTarget := cmd.Flags().Changed("voltage") || cmd.Flags().Changed("current")
 				if haveTarget {
@@ -76,9 +82,15 @@ func newScanCommand(app *App) *cobra.Command {
 					if err != nil {
 						return err
 					}
+					if mv <= 0 {
+						return codedf(ExitUsage, "--voltage must be positive, got %s", voltageArg)
+					}
 					ma, err := ParseCurrent(currentArg)
 					if err != nil {
 						return err
+					}
+					if ma < 0 {
+						return codedf(ExitUsage, "--current must not be negative, got %s", currentArg)
 					}
 					// pdo.Evaluate speaks volts and amps because USB-PD does.
 					// This is a display/analysis boundary, not the data path:

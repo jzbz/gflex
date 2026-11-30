@@ -532,3 +532,33 @@ func TestScanVerdictStatesTheCableCeilingOnce(t *testing.T) {
 		t.Errorf("the verdict reports a reduced current without saying what the source declared:\n%s", got)
 	}
 }
+
+func TestScanRefusesInvalidFlagsBeforeTalkingToTheDevice(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+	}{
+		{name: "zero voltage", args: []string{"scan", "--no-prompt", "--voltage", "0", "--current", "3", "--dry-run"}},
+		{name: "negative voltage", args: []string{"scan", "--no-prompt", "--voltage", "-5", "--current", "3", "--dry-run"}},
+		{name: "negative current", args: []string{"scan", "--no-prompt", "--voltage", "12", "--current", "-1", "--dry-run"}},
+		{name: "zero wait", args: []string{"scan", "--no-prompt", "--wait", "0s", "--dry-run"}},
+		{name: "negative wait", args: []string{"scan", "--no-prompt", "--wait", "-1s", "--dry-run"}},
+		{name: "negative settle", args: []string{"scan", "--no-prompt", "--settle", "-1s", "--dry-run"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			dev := fake.NewTypical()
+			tr := newFakeTree(t, dev)
+			err := tr.run(t, tc.args...)
+			if err == nil {
+				t.Fatalf("`gflex %s` was accepted", strings.Join(tc.args, " "))
+			}
+			if code := ExitCode(err); code != ExitUsage {
+				t.Errorf("ExitCode = %d, want ExitUsage (%d): %v", code, ExitUsage, err)
+			}
+			if len(dev.Sent()) != 0 {
+				t.Errorf("the device was talked to despite invalid flags: %v", cmdNames(dev.Sent()))
+			}
+		})
+	}
+}
