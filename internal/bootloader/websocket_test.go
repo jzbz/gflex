@@ -365,11 +365,9 @@ func TestFetchRefusesCleartextURL(t *testing.T) {
 func TestCloseErrorSanitisesReason(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name    string
-		reason  string
-		want    string
-		absent  string
-		present string
+		name   string
+		reason string
+		want   string
 	}{
 		{name: "ansi sequence", reason: "\x1b[2Jgone", want: "[2Jgone"},
 		{name: "control bytes", reason: "no\x00pe\x07", want: "nope"},
