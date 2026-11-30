@@ -788,7 +788,11 @@ func (p PDO) currentAt(v float64) (usable, declared float64) {
 		// whole weight.
 		usable, declared = reportable(p.MaxCurrentA, p.DeclaredMaxCurrentA)
 		if p.PPSPowerLimited && p.PPSBudgetW > 0 && v > 0 {
-			if a := floorToWireStep(float64(p.PPSBudgetW) / v); a < usable {
+			a := floorToWireStep(float64(p.PPSBudgetW) / v)
+			if a <= MaxCableCurrentA+cmpEps {
+				declared = 0
+			}
+			if a < usable {
 				usable = a
 			}
 		}

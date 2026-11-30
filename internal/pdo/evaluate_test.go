@@ -864,6 +864,28 @@ func TestPPSPowerLimitedBoundsTheVerdict(t *testing.T) {
 	wantCaveat(t, m, CaveatPPSPowerLimited)
 	wantMessage(t, m, "do not say what it is")
 	wantMessage(t, m, "Source_Capabilities_Extended")
+
+	// When a power-limited PPS APDO advertises more than 5 A (e.g. 6 A) on a
+	// 45 W source, the 45 W budget limits 11 V to 4.09 A — below the 5 A cable
+	// ceiling — so the verdict must report CaveatPPSPowerLimited without a
+	// contradictory CaveatCableCurrentBound.
+	pps3311V6APL := uint32(3<<30 | 1<<27 | 110<<17 | 33<<8 | 120) // 3.3-11 V, 6.0 A, power-limited
+	over5A := simpleLog(t, fixed5V3A, fixed9V3A, fixed15V3A, fixed20V225A, pps3311V6APL)
+	m = over5A.Evaluate(11, 4.5)
+	checkMatch(t, m, false, ModeSPRPPS, 4.09)
+	wantCaveat(t, m, CaveatPPSPowerLimited)
+	wantNoCaveat(t, m, CaveatCableCurrentBound)
+	if m.DeclaredMaxCurrentA != 0 {
+		t.Errorf("DeclaredMaxCurrentA = %.2f, want 0 when the power budget binds below 5 A", m.DeclaredMaxCurrentA)
+	}
+	// At 7 V the 45 W budget permits 6.42 A (> 5 A), so the 5 A cable ceiling
+	// still binds against the advertised 6.00 A.
+	m = over5A.Evaluate(7, 5)
+	checkMatch(t, m, true, ModeSPRPPS, 5)
+	wantCaveat(t, m, CaveatCableCurrentBound)
+	if m.DeclaredMaxCurrentA != 6 {
+		t.Errorf("DeclaredMaxCurrentA = %.2f, want 6.00 when the cable ceiling binds at 7 V", m.DeclaredMaxCurrentA)
+	}
 }
 
 // TestEvaluatePPSCoversAboveTheEPRThreshold is the EPR-side mirror of the same
