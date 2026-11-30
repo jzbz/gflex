@@ -587,6 +587,9 @@ func newToleranceCommand(app *App) *cobra.Command {
 				// information, not an error.
 				sag, serr := c.Session.VToleranceSagPerMa(ctx)
 				if serr != nil {
+					if ctx.Err() != nil || session.PermanentErr(serr) {
+						return fmt.Errorf("reading sag tolerance: %w", serr)
+					}
 					f.Diag("note: the sag term could not be read (%v); the vendor app never reads it either", serr)
 					return nil
 				}

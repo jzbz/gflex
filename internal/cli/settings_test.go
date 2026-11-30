@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/jzbz/gflex/internal/proto"
 	"github.com/jzbz/gflex/internal/session"
@@ -764,4 +766,61 @@ func TestAuthLockSetRefusesGoLiteralShapes(t *testing.T) {
 			t.Errorf("`authlock set %s`: ExitCode = %d, want ExitUsage (%d): %v", arg, code, ExitUsage, err)
 		}
 	}
+}
+
+func TestToleranceGetPropagatesUnplugAndCancellationOnSagRead(t *testing.T) {
+	t.Run("unplug during sag read fails with ExitNoDevice", func(t *testing.T) {
+		dev := fake.NewTypical()
+		dev.SetHandler(proto.CmdVToleranceSagPerMa, func(proto.Frame) []byte {
+			dev.Unplug(syscall.ENODEV)
+			return nil
+		})
+		tr := newFakeTree(t, dev)
+		err := tr.run(t, "tolerance", "get")
+		if err == nil {
+			t.Fatal("`tolerance get` swallowed ENODEV during sag read and exited 0")
+		}
+		if code := ExitCode(err); code != ExitNoDevice {
+			t.Errorf("ExitCode = %d, want ExitNoDevice (%d): %v", code, ExitNoDevice, err)
+		}
+	})
+
+	t.Run("cancelled context during sag read fails with context.Canceled", func(t *testing.T) {
+		clearGflexEnv(t)
+		dev := fake.NewTypical()
+		t.Cleanup(func() { _ = dev.Close() })
+		ctx, cancel := context.WithCancel(context.Background())
+		dev.SetFault(proto.CmdVToleranceSagPerMa, fake.Fault{Delay: time.Second})
+		dev.SetHandler(proto.CmdVToleranceSagPerMa, func(proto.Frame) []byte {
+			cancel()
+			return nil
+		})
+		var stdout, stderr bytes.Buffer
+		app := &App{
+			stdout: &stdout,
+			stderr: &stderr,
+			stdin:  strings.NewReader(""),
+			testTransport: func(context.Context) (proto.Transport, string, error) {
+				return dev.Transport(), fake.TransportName, nil
+			},
+		}
+		root := NewRootCommand(app)
+		root.SetArgs([]string{"tolerance", "get", "--byte-delay=1ns"})
+		err := root.ExecuteContext(ctx)
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("err = %v, want context.Canceled", err)
+		}
+	})
+
+	t.Run("timeout on sag read stays best-effort", func(t *testing.T) {
+		dev := fake.NewTypical()
+		dev.SetFault(proto.CmdVToleranceSagPerMa, fake.Fault{Drop: true})
+		tr := newFakeTree(t, dev)
+		if err := tr.run(t, "tolerance", "get", "--timeout=50ms"); err != nil {
+			t.Fatalf("`tolerance get` failed on sag timeout: %v", err)
+		}
+		if !strings.Contains(tr.stderr.String(), "sag term could not be read") {
+			t.Errorf("missing best-effort note on stderr:\n%s", tr.stderr.String())
+		}
+	})
 }
