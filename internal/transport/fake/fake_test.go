@@ -1060,13 +1060,23 @@ func TestUnplug(t *testing.T) {
 		d.SetFault(proto.CmdVoltageMv, Fault{Delay: 50 * time.Millisecond})
 		h.send(t, proto.Read(proto.CmdVoltageMv))
 		d.Unplug(nil)
+		<-h.done
 
 		if err := d.Push([]byte{0x02, 0x08}); !errors.Is(err, ErrClosed) {
 			t.Errorf("Push after unplug = %v, want ErrClosed", err)
 		}
-		// Past the delay, the reply must not have surfaced.
-		if f, ok := h.recv(t, 150*time.Millisecond); ok {
-			t.Errorf("delayed reply surfaced after unplug: %x", f)
+		d.mu.Lock()
+		pending := len(d.timers)
+		d.mu.Unlock()
+		if pending != 0 {
+			t.Errorf("Unplug left %d pending delayed-reply timer(s)", pending)
+		}
+		// Past the delay, the reply must not have been enqueued either. Read
+		// directly from the transport rather than via h, whose reader goroutine
+		// already exited on ErrUnplugged.
+		time.Sleep(100 * time.Millisecond)
+		if n, err := d.Transport().ReadMIDI(make([]byte, 32)); n != 0 || !errors.Is(err, ErrUnplugged) {
+			t.Errorf("post-delay ReadMIDI = (%d, %v), want (0, ErrUnplugged)", n, err)
 		}
 	})
 
