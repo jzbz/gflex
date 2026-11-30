@@ -162,6 +162,9 @@ func newFirmwareFetchCommand(app *App) *cobra.Command {
 				if raw && outPath == "" {
 					return codedf(ExitUsage, "--raw needs -o: the payload is not something to print")
 				}
+				if timeout <= 0 {
+					return codedf(ExitUsage, "--fetch-timeout must be positive, got %s", timeout)
+				}
 				// SPEC.md §13.8 refuses --dry-run only where the frame cannot
 				// be known without first reading the device, which is why
 				// `flash --fetch` refuses the combination outright. Nothing

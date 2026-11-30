@@ -2202,3 +2202,22 @@ func loadSavedImage(path string) (*bootloader.Firmware, error) {
 	}
 	return bootloader.ParseImage(data, bootloader.LoadOptions{})
 }
+
+func TestFirmwareFetchRefusesNonPositiveTimeout(t *testing.T) {
+	for _, val := range []string{"0s", "-1s"} {
+		t.Run(val, func(t *testing.T) {
+			dev := fake.NewTypical()
+			tr := newFakeTree(t, dev)
+			err := tr.run(t, "firmware", "fetch", "--fetch-timeout", val, "--dry-run")
+			if err == nil {
+				t.Fatalf("`firmware fetch --fetch-timeout %s` was accepted", val)
+			}
+			if code := ExitCode(err); code != ExitUsage {
+				t.Errorf("ExitCode = %d, want ExitUsage (%d): %v", code, ExitUsage, err)
+			}
+			if len(dev.Sent()) != 0 {
+				t.Errorf("device was talked to despite invalid --fetch-timeout: %v", cmdNames(dev.Sent()))
+			}
+		})
+	}
+}
