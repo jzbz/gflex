@@ -116,10 +116,8 @@ func TestTimeoutMs(t *testing.T) {
 	}
 
 	// A sub-millisecond budget rounds up rather than down to the forever value.
-	ctx, cancel := context.WithTimeout(background, 100*time.Microsecond)
-	defer cancel()
-	if ms, err := timeoutMs(ctx, time.Second); err != nil || ms != 1 {
-		t.Errorf("sub-millisecond deadline gave %d, %v; want 1, nil", ms, err)
+	if ms, err := timeoutMs(background, 100*time.Microsecond); err != nil || ms != 1 {
+		t.Errorf("sub-millisecond timeout gave %d, %v; want 1, nil", ms, err)
 	}
 
 	// The context deadline clamps a longer caller timeout.
