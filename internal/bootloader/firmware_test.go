@@ -1140,6 +1140,16 @@ func TestChunkedPageRejectsBadGeometry(t *testing.T) {
 			doc:  `{"app_bin":[{"pg_id":0,"chunks":{"0":[1],"0":[9],"1":[2],"2":[3],"3":[4],"4":[5],"5":[6],"6":[7],"7":[8]}}]}`,
 			want: `chunk "0" more than once`,
 		},
+		{
+			name: "a chunk index given twice after a null chunks member",
+			doc:  `{"app_bin":[{"pg_id":0,"chunks":null,"chunks":{"0":[1],"0":[9],"1":[2],"2":[3],"3":[4],"4":[5],"5":[6],"6":[7],"7":[8]}}]}`,
+			want: `chunk "0" more than once`,
+		},
+		{
+			name: "a chunk index overwritten across repeated chunks members",
+			doc:  `{"app_bin":[{"pg_id":0,"chunks":{"0":[1]},"CHUNKS":{"0":[9],"1":[2],"2":[3],"3":[4],"4":[5],"5":[6],"6":[7],"7":[8]}}]}`,
+			want: `chunk "0" more than once`,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := ParseImage([]byte(tc.doc), LoadOptions{})

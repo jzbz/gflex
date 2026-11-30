@@ -666,6 +666,7 @@ func duplicateChunkKey(raw []byte) (string, bool) {
 	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
 		return "", false
 	}
+	seen := make(map[string]bool, ChunksPerPage)
 	for dec.More() {
 		t, err := dec.Token()
 		if err != nil {
@@ -679,10 +680,18 @@ func duplicateChunkKey(raw []byte) (string, bool) {
 			}
 			continue
 		}
-		if t, err := dec.Token(); err != nil || t != json.Delim('{') {
+		t, err = dec.Token()
+		if err != nil {
 			return "", false
 		}
-		seen := make(map[string]bool, ChunksPerPage)
+		if t == nil {
+			// A null "chunks" member leaves later "chunks" members to populate
+			// the map, so keep scanning rather than abandoning the object.
+			continue
+		}
+		if t != json.Delim('{') {
+			return "", false
+		}
 		for dec.More() {
 			kt, err := dec.Token()
 			if err != nil {
