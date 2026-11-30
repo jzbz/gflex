@@ -367,14 +367,22 @@ func TestPortPathThatIsNotADeviceNodeIsRefused(t *testing.T) {
 	// stat never saw. The elapsed-time check is what proves it got there: the
 	// stat guard would have answered in microseconds.
 	t.Run("the transport's fstat on the descriptor", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("root ignores directory permissions, so the EACCES retry cannot be injected")
+		}
 		dir, path := newFile(t)
 		if err := os.Chmod(dir, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { os.Chmod(dir, 0o700) })
+		done := make(chan struct{})
+		t.Cleanup(func() {
+			<-done
+			_ = os.Chmod(dir, 0o700)
+		})
 		go func() {
+			defer close(done)
 			time.Sleep(2 * rawmidiACLPoll)
-			os.Chmod(dir, 0o700)
+			_ = os.Chmod(dir, 0o700)
 		}()
 
 		app := &App{Port: path, stdout: io.Discard, stderr: io.Discard}
