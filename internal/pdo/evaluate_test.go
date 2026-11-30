@@ -850,7 +850,12 @@ func TestPPSPowerLimitedBoundsTheVerdict(t *testing.T) {
 	wantNoCaveat(t, m, CaveatPPSPowerLimited)
 
 	// Where the budget does not bite, the bit costs the answer nothing and
-	// saying so would be noise: 45 W allows 9 A at 5 V.
+	// saying so would be noise: 45 W allows 9 A at 5 V and 6.42 A at 7 V.
+	// Querying (7, 3) selects the PPS APDO itself (ModeSPRPPS) so
+	// ppsPowerLimitedNote's non-binding suppression branch is actually reached.
+	m = l.Evaluate(7, 3)
+	checkMatch(t, m, true, ModeSPRPPS, 5)
+	wantNoCaveat(t, m, CaveatPPSPowerLimited)
 	m = l.Evaluate(5, 3)
 	checkMatch(t, m, true, ModeSPRFixed, 3)
 	wantNoCaveat(t, m, CaveatPPSPowerLimited)
