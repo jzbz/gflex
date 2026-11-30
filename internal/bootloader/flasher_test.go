@@ -204,8 +204,8 @@ func TestFlashStreamModeSequence(t *testing.T) {
 		}
 	}
 	// Stream mode waits for nothing, so no reads should have happened.
-	if len(dev.inQueue) != 0 {
-		t.Errorf("unexpected queued replies: %d", len(dev.inQueue))
+	if dev.inReads != 0 {
+		t.Errorf("unexpected IN reads in stream mode: %d", dev.inReads)
 	}
 	if last := phases[len(phases)-1]; last != PhaseSettle {
 		t.Errorf("last phase = %q, want %q", last, PhaseSettle)
