@@ -912,3 +912,13 @@ func TestEvaluatePPSCoversAboveTheEPRThreshold(t *testing.T) {
 	checkMatch(t, m, false, ModeNone, 0)
 	wantMessage(t, m, eprRequiredMessage)
 }
+
+func TestInvalidFixedPDODoesNotDeclareEPRCapable(t *testing.T) {
+	// An invalid Fixed PDO (0 V, 0 A) with bit 23 (EPR Capable) set must not be
+	// trusted as declaring an EPR-capable source.
+	corruptFixedEPR := uint32(1 << 23)
+	l := simpleLog(t, fixed5V3A, fixed20V5A, corruptFixedEPR)
+	m := l.Evaluate(28, 3)
+	checkMatch(t, m, false, ModeNone, 0)
+	wantMessage(t, m, eprRequiredMessage)
+}

@@ -789,7 +789,7 @@ func (l *Log) hasEPRCapability() bool {
 // whether this scan captured any EPR object.
 func (l *Log) declaresEPRCapable() bool {
 	for _, p := range l.PDOs {
-		if p.Kind == KindFixed && p.EPRCapable != nil && *p.EPRCapable {
+		if p.Kind == KindFixed && p.Valid && p.EPRCapable != nil && *p.EPRCapable {
 			return true
 		}
 	}
