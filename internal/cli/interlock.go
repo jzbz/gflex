@@ -459,9 +459,8 @@ func CheckRawFrame(f proto.Frame) Decision {
 		// which part of it is charted (SPEC.md §14.17).
 		if f.Cmd == proto.CmdFlashLEDSeqAdvanced {
 			reasons = append(reasons, fmt.Sprintf(
-				"%s carries a counted list of colour records; `gflex led color` sends the one-record "+
-					"form. A hand-built list is reachable here and was measured, but only for lists of "+
-					"one and two (SPEC.md §6.2)", f.Cmd))
+				"%s is only solid in the five-byte single-colour form `gflex led color` sends; "+
+					"longer multi-colour payloads animate, but their layout is unresolved (SPEC.md §6.2)", f.Cmd))
 		} else {
 			reasons = append(reasons, fmt.Sprintf("%s has no documented payload format or effect (SPEC.md §14.5)", f.Cmd))
 		}

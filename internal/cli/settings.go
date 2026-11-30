@@ -1050,8 +1050,9 @@ func newLEDColorCommand(app *App) *cobra.Command {
 		Short: "Drive the LED to a colour",
 		Long: "Sends command 13 (FLASH_LED_SEQUENCE_ADVANCED) with the payload\n" +
 			"[10, 1, color, 2, 0].\n\n" +
-			"The payload is a counted list of colour records and this is its one-record\n" +
-			"case, which is why it reads as a plain \"set the colour\" (SPEC.md §6.2).\n\n" +
+			"This five-byte form sets one solid colour and was confirmed on hardware.\n" +
+			"Longer payloads animate, but the multi-colour layout is unresolved\n" +
+			"(SPEC.md §6.2).\n\n" +
 			"The colour holds until the next write. It does not survive a power cycle --\n" +
 			"unplug and replug the unit to get the normal state indication back. There is\n" +
 			"no read side: the device acknowledges with an empty frame, so the only way to\n" +

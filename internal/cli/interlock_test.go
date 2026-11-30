@@ -415,19 +415,23 @@ func TestCheckRawFrame(t *testing.T) {
 		t.Errorf("warnings %q should explain why", d.Warnings)
 	}
 
-	// Command 13's payload was measured (SPEC.md §6.2), but only for lists of one
-	// and two records, so a raw frame to it still confirms -- and the warning
-	// says which part is charted and names the command that sends the charted
-	// part, because somebody reaching for `raw` to set a colour has `led color`.
+	// Only the five-byte single-colour form of command 13 is solid (SPEC.md
+	// §6.2); the multi-colour layout is unresolved, so a raw frame to it still
+	// confirms -- and the warning says which part is solid and names the command
+	// that sends it, because somebody reaching for `raw` to set a colour has
+	// `led color`.
 	led := proto.Frame{Cmd: proto.CmdFlashLEDSeqAdvanced, Write: true}
 	dl := CheckRawFrame(led)
 	if !dl.Confirm {
-		t.Error("a raw frame to command 13 must still be confirmed; a payload measured to depth two is not characterisation")
+		t.Error("a raw frame to command 13 must still be confirmed; the multi-colour layout is unresolved")
 	}
-	for _, want := range []string{"counted list", "led color"} {
+	for _, want := range []string{"unresolved", "led color"} {
 		if !containsAny(dl.Warnings, want) {
 			t.Errorf("warnings %q should mention %q", dl.Warnings, want)
 		}
+	}
+	if containsAny(dl.Warnings, "counted list") {
+		t.Errorf("command 13 still repeats the retracted counted-list model: %q", dl.Warnings)
 	}
 	if containsAny(dl.Warnings, "no documented payload format") {
 		t.Errorf("command 13 still claims nothing is documented: %q", dl.Warnings)
