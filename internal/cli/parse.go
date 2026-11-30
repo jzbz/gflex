@@ -239,13 +239,21 @@ func parseHexBytes(args []string) ([]byte, error) {
 			digits := tok
 			if len(digits) > 1 && digits[0] == '0' && (digits[1] == 'x' || digits[1] == 'X') {
 				digits = digits[2:]
+				if len(digits) == 0 {
+					return nil, codedf(ExitUsage, "hex token %q has no digits after the prefix", tok)
+				}
 				// Prefixed, so this token is a whole number of bytes on its own
-				// and cannot borrow a nibble from the next one. Name the token
-				// rather than counting the digits of the joined string.
+				// and cannot borrow a nibble from the previous or next one.
+				// Name the token rather than counting the digits of the joined string.
 				if len(digits)%2 != 0 {
 					return nil, codedf(ExitUsage,
 						"hex token %q has an odd number of digits; every byte needs two -- write 0x0%s",
 						tok, digits)
+				}
+				if sb.Len()%2 != 0 {
+					return nil, codedf(ExitUsage,
+						"hex input before %q has an odd number of digits (%d): every byte needs two",
+						tok, sb.Len())
 				}
 			}
 			sb.WriteString(digits)

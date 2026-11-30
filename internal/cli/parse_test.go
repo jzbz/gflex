@@ -316,3 +316,25 @@ func TestParseHexBytesRefusesAShortPrefixedToken(t *testing.T) {
 		t.Errorf("the error does not say what to write instead:\n%v", err)
 	}
 }
+
+func TestParseHexBytesRejectsBarePrefixAndBoundaryCrossing(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+	}{
+		{name: "bare 0x between valid bytes", args: []string{"02", "0x", "08"}},
+		{name: "bare 0X between valid bytes", args: []string{"02", "0X", "08"}},
+		{name: "odd unprefixed nibbles crossing 0x boundary", args: []string{"4", "0x92", "2"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := parseHexBytes(tt.args)
+			if err == nil {
+				t.Fatalf("parseHexBytes(%q) = % x, want ExitUsage error", tt.args, got)
+			}
+			if code := ExitCode(err); code != ExitUsage {
+				t.Errorf("ExitCode(%v) = %d, want ExitUsage (%d)", err, code, ExitUsage)
+			}
+		})
+	}
+}
