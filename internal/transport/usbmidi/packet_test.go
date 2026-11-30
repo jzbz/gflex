@@ -101,13 +101,17 @@ func TestUnpackPacketsCINLengths(t *testing.T) {
 	}
 	got := UnpackPackets(buf)
 
+	// Expected lengths from USB Device Class Definition for MIDI Devices 1.0,
+	// table 4-1 — kept independent of production cinLength so table regressions
+	// cannot mask themselves.
+	wantLengths := [16]int{0, 0, 2, 3, 3, 1, 2, 3, 3, 3, 3, 3, 2, 2, 3, 1}
 	var want []byte
 	for cin := 0; cin < 16; cin++ {
 		if cin == 0 {
 			continue // byte0 == 0x00 is padding, skipped entirely
 		}
 		full := []byte{0xA1, 0xB2, 0xC3}
-		want = append(want, full[:cinLength[cin]]...)
+		want = append(want, full[:wantLengths[cin]]...)
 	}
 	if !bytes.Equal(got, want) {
 		t.Fatalf("UnpackPackets = %s, want %s", proto.Hex(got), proto.Hex(want))
