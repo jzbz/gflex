@@ -284,7 +284,13 @@ func (f *Flasher) awaitACK(ctx context.Context, want proto.Cmd, budget time.Dura
 		// the unpaced streaming whose failure it exists to recover from
 		// (SPEC.md §10.5). Noise matches nothing and the wait continues;
 		// well-formed frames for other commands are discarded per SPEC.md §5.2.
-		if !resp.DeclaredValid || resp.Cmd != want {
+		if !resp.DeclaredValid {
+			if err := f.pause(ctx, ackRetryPause); err != nil {
+				return Response{}, err
+			}
+			continue
+		}
+		if resp.Cmd != want {
 			continue
 		}
 		// Copy out of the reusable read buffer before handing the frame back.

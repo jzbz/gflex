@@ -30,6 +30,9 @@ type fakeBulk struct {
 	// which is what usbfs reports for a zero-length bulk packet, and what a
 	// device emitting them continuously looks like from here.
 	inZero bool
+	// inRepeat, when non-nil, is returned on every IN read, standing in for a
+	// device streaming malformed packets continuously.
+	inRepeat []byte
 	// inReads counts IN transfer attempts, so a test can assert that a fatal
 	// error aborted the wait instead of being polled through.
 	inReads int
@@ -52,6 +55,9 @@ func (f *fakeBulk) Transfer(ctx context.Context, endpoint uint8, data []byte, _ 
 	}
 	if f.inZero {
 		return 0, nil
+	}
+	if f.inRepeat != nil {
+		return copy(data, f.inRepeat), nil
 	}
 	if len(f.inQueue) == 0 {
 		return 0, errNothingToRead
@@ -301,6 +307,20 @@ func TestAwaitACKBacksOffOnEmptyReads(t *testing.T) {
 	// backoff this runs into the tens of thousands.
 	if limit := int(budget/ackRetryPause) + 5; dev.inReads > limit {
 		t.Errorf("device polled %d times in %s, want at most %d: the wait is not backing off",
+			dev.inReads, budget, limit)
+	}
+}
+
+func TestAwaitACKBacksOffOnMalformedPackets(t *testing.T) {
+	t.Parallel()
+	const budget = 50 * time.Millisecond
+	dev := &fakeBulk{inRepeat: make([]byte, 64)} // all-zero noise: DeclaredValid == false
+	f := newTestFlasher(dev)
+	if _, err := f.awaitACK(t.Context(), proto.CmdBootloaderVerify, budget); !errors.Is(err, ErrACKTimeout) {
+		t.Fatalf("error = %v, want an ACK timeout", err)
+	}
+	if limit := int(budget/ackRetryPause) + 5; dev.inReads > limit {
+		t.Errorf("device polled %d times in %s on malformed packets, want at most %d: the wait is not backing off",
 			dev.inReads, budget, limit)
 	}
 }
