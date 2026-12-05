@@ -152,6 +152,26 @@ libraries, no Go toolchain, no browser, nothing to install beside it. Whichever 
 finish with [Permissions](#permissions) below — the USB path and every firmware operation need a
 udev rule.
 
+### Install with Homebrew
+
+On Linux with [Homebrew](https://brew.sh/):
+
+```bash
+brew install jzbz/tap/gflex
+```
+
+This installs the published static binary for your architecture (`amd64` or `arm64`) along with
+bash, zsh and fish shell completions. The formula lives in `github.com/jzbz/homebrew-tap`; its
+hashes are checked against the signed `SHA256SUMS` when written, though the formula itself is not
+signed — [Verifying a download](#verifying-a-download) below is the check that survives a tap
+compromise.
+
+Because `sudo` resets `PATH` on most Linux systems, install the udev rule using Homebrew's path:
+
+```bash
+sudo "$(brew --prefix)/opt/gflex/bin/gflex" install-udev
+```
+
 ### Download a binary
 
 Every release attaches Linux binaries for **amd64** and **arm64**, built and checked on the
