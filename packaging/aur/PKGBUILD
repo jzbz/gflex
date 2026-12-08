@@ -1,0 +1,49 @@
+# Maintainer: Jonathan Zeppettini <jz@jz.bz>
+
+pkgname=gflex
+pkgver=0.4.1
+pkgrel=1
+pkgdesc='Program Werewolf VFLEX USB-C PD adapters over USB-MIDI'
+arch=('x86_64' 'aarch64')
+url='https://github.com/jzbz/gflex'
+license=('MIT')
+makedepends=('go')
+source=("$pkgname-$pkgver.tar.gz::https://github.com/jzbz/gflex/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('3e9e38f72137d988eaba4cecc50f5ccac5535b79a257515ee5599d188fab5dc4')
+
+prepare() {
+  cd "$pkgname-$pkgver"
+  go mod download
+}
+
+build() {
+  cd "$pkgname-$pkgver"
+  export CGO_ENABLED=0
+  go build \
+    -buildmode=pie \
+    -trimpath \
+    -mod=readonly \
+    -modcacherw \
+    -ldflags "-s -w -X github.com/jzbz/gflex/internal/cli.Version=$pkgver" \
+    -o "$srcdir/gflex" \
+    ./cmd/gflex
+}
+
+check() {
+  cd "$pkgname-$pkgver"
+  go test ./...
+}
+
+package() {
+  cd "$pkgname-$pkgver"
+  install -Dm755 "$srcdir/gflex" "$pkgdir/usr/bin/gflex"
+  install -Dm644 packaging/udev/70-gflex.rules \
+    "$pkgdir/usr/lib/udev/rules.d/70-gflex.rules"
+  "$srcdir/gflex" completion bash \
+    | install -Dm644 /dev/stdin "$pkgdir/usr/share/bash-completion/completions/gflex"
+  "$srcdir/gflex" completion zsh \
+    | install -Dm644 /dev/stdin "$pkgdir/usr/share/zsh/site-functions/_gflex"
+  "$srcdir/gflex" completion fish \
+    | install -Dm644 /dev/stdin "$pkgdir/usr/share/fish/vendor_completions.d/gflex.fish"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
