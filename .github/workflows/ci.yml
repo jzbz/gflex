@@ -22,8 +22,9 @@ concurrency:
 #
 # The runner image is deliberately NOT pinned: images are meant to float so they
 # keep receiving security updates, and a pinned one is eventually retired out
-# from under the workflow. ubuntu-24.04-arm below is a label choice, not a pin --
-# it is the only one offering arm64.
+# from under the workflow. ubuntu-26.04-arm below is a label choice, not a pin --
+# GitHub provides no floating ubuntu-latest-arm label, so it names the latest LTS
+# arm64 image.
 
 env:
   # Pinned rather than @latest: a new staticcheck release can add checks, and a
@@ -137,7 +138,7 @@ jobs:
     # between amd64 and arm64. No amd64 run can catch a mistake there -- and
     # arm64 is a likely deployment target, since a Raspberry Pi on a pedalboard
     # is exactly this tool's use case.
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-26.04-arm
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 

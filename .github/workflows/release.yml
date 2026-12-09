@@ -26,7 +26,8 @@ concurrency:
 # keeps the SHAs current. That matters more here than there: this workflow holds
 # a token that can write to the repository and publish artifacts under the
 # project's name. The runner images are again deliberately NOT pinned, and
-# ubuntu-24.04-arm is a label choice rather than a pin: it is the only arm64 one.
+# ubuntu-26.04-arm is a label choice rather than a pin: GitHub has no floating
+# ubuntu-latest-arm label, so it names the latest LTS arm64 image.
 
 jobs:
   build:
@@ -40,7 +41,7 @@ jobs:
           - goarch: amd64
             runner: ubuntu-latest
           - goarch: arm64
-            runner: ubuntu-24.04-arm
+            runner: ubuntu-26.04-arm
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
