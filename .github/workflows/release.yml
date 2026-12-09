@@ -22,12 +22,12 @@ concurrency:
   cancel-in-progress: false
 
 # Actions are pinned by commit SHA with the version in a trailing comment, for
-# the reasons ci.yml spells out at length -- a major tag is mutable, Dependabot
-# keeps the SHAs current. That matters more here than there: this workflow holds
-# a token that can write to the repository and publish artifacts under the
-# project's name. The runner images are again deliberately NOT pinned, and
-# ubuntu-26.04-arm is a label choice rather than a pin: GitHub has no floating
-# ubuntu-latest-arm label, so it names the latest LTS arm64 image.
+# the reasons ci.yml spells out at length -- a major tag is mutable. That
+# matters more here than there: this workflow holds a token that can write to
+# the repository and publish artifacts under the project's name. The runner
+# images are again deliberately NOT pinned, and ubuntu-26.04-arm is a label
+# choice rather than a pin: GitHub has no floating ubuntu-latest-arm label, so
+# it names the latest LTS arm64 image.
 
 jobs:
   build:
