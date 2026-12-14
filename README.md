@@ -172,6 +172,28 @@ Because `sudo` resets `PATH` on most Linux systems, install the udev rule using 
 sudo "$(brew --prefix)/opt/gflex/bin/gflex" install-udev
 ```
 
+### Install with Nix
+
+Install the tagged release from the [`jzbz/nur`](https://github.com/jzbz/nur) flake (along with
+bash, fish and zsh completions and `lib/udev/rules.d/70-gflex.rules`; `github:jzbz/gflex` builds
+`master` from this repository's `flake.nix`):
+
+```bash
+nix profile install github:jzbz/nur#gflex
+```
+
+With [NUR](https://github.com/nix-community/NUR) configured in NixOS or Home Manager, the package
+is `pkgs.nur.repos.jz.gflex`. On NixOS, importing `nur.repos.jz.modules.nixos.gflex` (or
+`nixosModules.gflex` from the `github:jzbz/nur` flake) installs both `gflex` and its udev rule
+declaratively, so `install-udev` is not needed:
+
+```nix
+{
+  imports = [ nur.repos.jz.modules.nixos.gflex ];
+  services.gflex.enable = true;
+}
+```
+
 ### Download a binary
 
 Every release attaches Linux binaries for **amd64** and **arm64**, built and checked on the
