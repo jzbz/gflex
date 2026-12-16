@@ -60,11 +60,11 @@ type scriptedIoctl struct {
 
 func (s *scriptedIoctl) device() *Device {
 	d := &Device{ref: DeviceRef{Path: "/dev/bus/usb/001/007"}, claimed: map[int]claimState{}}
-	d.ioctlFn = func(op string, req uintptr, arg unsafe.Pointer, _ bool) (int, error) {
+	d.ioctlFn = func(req uintptr, arg unsafe.Pointer, _ bool) (int, error) {
 		c := decodeIoctl(req, arg)
 		s.calls = append(s.calls, c)
 		if errno := s.respond(c); errno != nil {
-			return 0, wrapErrno(op, d.ref.Path, errno)
+			return 0, errno
 		}
 		return 0, nil
 	}
@@ -642,7 +642,7 @@ func TestTransferRejectsAByteCountOutsideTheBuffer(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			d := &Device{ref: DeviceRef{Path: "/dev/bus/usb/001/007"}, claimed: map[int]claimState{}}
-			d.ioctlFn = func(_ string, req uintptr, arg unsafe.Pointer, _ bool) (int, error) {
+			d.ioctlFn = func(req uintptr, arg unsafe.Pointer, _ bool) (int, error) {
 				if req != ioctlBulk {
 					t.Errorf("ioctl request %#x, want USBDEVFS_BULK", req)
 				}
@@ -671,6 +671,85 @@ func TestTransferRejectsAByteCountOutsideTheBuffer(t *testing.T) {
 			}
 			if !strings.Contains(err.Error(), fmt.Sprint(tc.result)) {
 				t.Errorf("error %q does not name the count %d it refused", err, tc.result)
+			}
+		})
+	}
+}
+
+func TestIoctlErrorOpStrings(t *testing.T) {
+	failWith := func(errno unix.Errno) *Device {
+		d := &Device{ref: DeviceRef{Path: "/dev/bus/usb/001/007"}, claimed: map[int]claimState{}}
+		d.ioctlFn = func(uintptr, unsafe.Pointer, bool) (int, error) {
+			return 0, errno
+		}
+		return d
+	}
+
+	tests := []struct {
+		name   string
+		run    func(*Device) error
+		wantOp string
+	}{
+		{
+			name: "bulk IN transfer",
+			run: func(d *Device) error {
+				_, err := d.Transfer(context.Background(), 0x81, make([]byte, 16), time.Millisecond)
+				return err
+			},
+			wantOp: "transfer 16 bytes IN on endpoint 0x81",
+		},
+		{
+			name: "bulk OUT transfer",
+			run: func(d *Device) error {
+				_, err := d.Transfer(context.Background(), 0x02, make([]byte, 8), time.Millisecond)
+				return err
+			},
+			wantOp: "transfer 8 bytes OUT on endpoint 0x02",
+		},
+		{
+			name: "control transfer",
+			run: func(d *Device) error {
+				_, err := d.Control(context.Background(), 0x80, 0x08, 0, 0, make([]byte, 1), time.Millisecond)
+				return err
+			},
+			wantOp: "control transfer bmRequestType=0x80 bRequest=0x08",
+		},
+		{
+			name:   "set interface",
+			run:    func(d *Device) error { return d.SetInterface(1, 2) },
+			wantOp: "set interface 1 alt 2",
+		},
+		{
+			name:   "set configuration",
+			run:    func(d *Device) error { return d.SetConfiguration(1) },
+			wantOp: "set configuration 1",
+		},
+		{
+			name:   "claim interface",
+			run:    func(d *Device) error { return d.ClaimInterface(3, false) },
+			wantOp: "claim interface 3",
+		},
+		{
+			name:   "detach and claim interface",
+			run:    func(d *Device) error { return d.ClaimInterface(3, true) },
+			wantOp: "detach and claim interface 3",
+		},
+		{
+			name:   "release interface",
+			run:    func(d *Device) error { return d.ReleaseInterface(3) },
+			wantOp: "release interface 3",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			err := tc.run(failWith(unix.ETIMEDOUT))
+			var ue *Error
+			if !errors.As(err, &ue) {
+				t.Fatalf("err = %v (%T), want *Error", err, err)
+			}
+			if ue.Op != tc.wantOp {
+				t.Errorf("Error.Op = %q, want %q", ue.Op, tc.wantOp)
 			}
 		})
 	}

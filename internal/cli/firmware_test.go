@@ -2204,6 +2204,111 @@ func loadSavedImage(path string) (*bootloader.Firmware, error) {
 	return bootloader.ParseImage(data, bootloader.LoadOptions{})
 }
 
+func TestReadImageFileBounds(t *testing.T) {
+	t.Run("normal image", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "fw.bin")
+		want := bytes.Repeat([]byte{0x42}, bootloader.DefaultPageSize)
+		if err := os.WriteFile(path, want, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		got, err := readImageFile(path)
+		if err != nil {
+			t.Fatalf("readImageFile: %v", err)
+		}
+		if !bytes.Equal(got, want) {
+			t.Fatalf("read %d bytes, want %d matching bytes", len(got), len(want))
+		}
+	})
+
+	t.Run("oversized regular file", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "huge.bin")
+		f, err := os.Create(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := f.Truncate(maxImageFileBytes + 1); err != nil {
+			f.Close()
+			t.Fatal(err)
+		}
+		if err := f.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := readImageFile(path); err == nil {
+			t.Fatal("expected oversized regular file to be rejected")
+		} else if !strings.Contains(err.Error(), "limit") {
+			t.Errorf("error = %v, want it to mention the size limit", err)
+		}
+	})
+
+	t.Run("oversized pipe", func(t *testing.T) {
+		const limit = 1024
+		r, w, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer r.Close()
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			defer w.Close()
+			_, _ = w.Write(bytes.Repeat([]byte{0xAA}, limit+1))
+		}()
+		_, err = readImageFileLimited(fmt.Sprintf("/dev/fd/%d", r.Fd()), limit)
+		<-done
+		if err == nil {
+			t.Fatal("expected oversized pipe to be rejected")
+		}
+		if !strings.Contains(err.Error(), "limit") {
+			t.Errorf("error = %v, want it to mention the size limit", err)
+		}
+	})
+
+	t.Run("pipe at exact limit", func(t *testing.T) {
+		const limit = 1024
+		r, w, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer r.Close()
+		want := bytes.Repeat([]byte{0x55}, limit)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			defer w.Close()
+			_, _ = w.Write(want)
+		}()
+		got, err := readImageFileLimited(fmt.Sprintf("/dev/fd/%d", r.Fd()), limit)
+		<-done
+		if err != nil {
+			t.Fatalf("readImageFileLimited at exact limit: %v", err)
+		}
+		if !bytes.Equal(got, want) {
+			t.Fatalf("read %d bytes, want %d", len(got), len(want))
+		}
+	})
+
+	t.Run("empty FIFO", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "empty.fifo")
+		if err := syscall.Mkfifo(path, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := readImageFile(path); err == nil {
+			t.Fatal("expected empty FIFO to be rejected")
+		} else if !strings.Contains(err.Error(), "FIFO") {
+			t.Errorf("error = %v, want it to mention FIFO", err)
+		}
+	})
+
+	t.Run("directory preserves read error", func(t *testing.T) {
+		dir := t.TempDir()
+		if _, err := readImageFile(dir); err == nil {
+			t.Fatal("expected directory read to fail")
+		} else if !errors.Is(err, syscall.EISDIR) {
+			t.Errorf("error = %v, want EISDIR", err)
+		}
+	})
+}
+
 func TestFirmwareFetchRefusesNonPositiveTimeout(t *testing.T) {
 	for _, val := range []string{"0s", "-1s"} {
 		t.Run(val, func(t *testing.T) {

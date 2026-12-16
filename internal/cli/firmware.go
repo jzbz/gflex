@@ -1542,6 +1542,18 @@ func (a *App) loadFirmware(ctx context.Context, o flashOpts, serial string) (*bo
 	return fw, nil
 }
 
+// maxImageFileBytes caps how much readImageFile will pull into memory from a
+// local path or pipe.
+//
+// The largest image the bootloader wire format can address is MaxPages (65536)
+// pages of MaxChunkSize*ChunksPerPage (2000) bytes: 125 MiB as a raw .bin, or
+// ~505 MiB as a compact JSON byte-value payload (up to 4 bytes per byte value
+// plus per-page {pg_id, chunks} framing). Real VFLEX images are ~53 KiB raw /
+// ~200 KiB JSON, and the WebSocket fetch limit is 8 MiB (bootloader.MaxMessageBytes).
+// 512 MiB comfortably admits every valid binary or compact JSON image up to
+// MaxPages while refusing runaway files or endless streams such as /dev/zero.
+const maxImageFileBytes int64 = 512 << 20
+
 // readImageFile reads the firmware image the user named, once.
 //
 // The open is O_NONBLOCK, and the flag is about open(2) rather than about the
@@ -1571,18 +1583,31 @@ func (a *App) loadFirmware(ctx context.Context, o flashOpts, serial string) (*bo
 // A directory still reports "is a directory" and still exits 1 -- that is the
 // read failing, exactly as os.ReadFile's does, not a guard on the mode.
 func readImageFile(path string) ([]byte, error) {
+	return readImageFileLimited(path, maxImageFileBytes)
+}
+
+func readImageFileLimited(path string, maxBytes int64) ([]byte, error) {
 	f, err := os.OpenFile(path, os.O_RDONLY|unix.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
-	data, err := io.ReadAll(f)
+	// The descriptor is asked, not the path: this says what was actually opened,
+	// and it cannot have been swapped since. Regular files exceeding the ceiling
+	// fail before reading anything; pipes and special files are bounded by
+	// LimitReader below so an endless source like /dev/zero cannot exhaust memory.
+	fi, serr := f.Stat()
+	if serr == nil && fi.Mode().IsRegular() && fi.Size() > maxBytes {
+		return nil, fmt.Errorf("image file is %d bytes, exceeding the %d-byte limit", fi.Size(), maxBytes)
+	}
+	data, err := io.ReadAll(io.LimitReader(f, maxBytes+1))
 	if err != nil {
 		return nil, err
 	}
-	// The descriptor is asked, not the path: this says what was actually read
-	// from, and it cannot have been swapped since.
-	if fi, serr := f.Stat(); serr == nil && len(data) == 0 && fi.Mode()&os.ModeNamedPipe != 0 {
+	if int64(len(data)) > maxBytes {
+		return nil, fmt.Errorf("image exceeds the %d-byte limit", maxBytes)
+	}
+	if serr == nil && len(data) == 0 && fi.Mode()&os.ModeNamedPipe != 0 {
 		return nil, errors.New("this is a FIFO and nothing is writing to it, so there are no " +
 			"image bytes to read; a process substitution such as <(curl -sL ...) carries its " +
 			"writer with it, a bare FIFO does not")

@@ -254,7 +254,7 @@ func (s *Session) readVLimitRetrying(ctx context.Context, log func(string)) (low
 		// again is progress being narrated, not a setting left unrestored.
 		log(fmt.Sprintf("read vlimit attempt %d of %d did not answer, retrying: %v", attempt, postUpdateVLimitAttempts, err))
 		if werr := ctxwait.Sleep(ctx, postUpdateVLimitRetryDelay); werr != nil {
-			return 0, 0, err
+			return 0, 0, werr
 		}
 	}
 }

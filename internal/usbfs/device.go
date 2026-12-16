@@ -95,7 +95,7 @@ type Device struct {
 	// modes all live on error paths a real device will not produce on demand --
 	// can be driven against scripted errnos. It is set at construction and
 	// never written afterwards, so it needs no lock.
-	ioctlFn func(op string, req uintptr, arg unsafe.Pointer, retryEINTR bool) (int, error)
+	ioctlFn func(req uintptr, arg unsafe.Pointer, retryEINTR bool) (int, error)
 
 	// releasing is set for the span of ReleaseInterface: from before
 	// USBDEVFS_RELEASEINTERFACE until after the USBDEVFS_CONNECT that hands the
@@ -472,9 +472,12 @@ func (d *Device) ReleaseInterface(num int) error {
 // claimed; the kernel refuses otherwise.
 func (d *Device) SetInterface(num, alt int) error {
 	si := setInterface{iface: uint32(num), altSetting: uint32(alt)}
-	_, err := d.ioctl(fmt.Sprintf("set interface %d alt %d", num, alt), ioctlSetInterface, unsafe.Pointer(&si), true)
+	_, err := d.ioctl(ioctlSetInterface, unsafe.Pointer(&si), true)
 	runtime.KeepAlive(&si)
-	return err
+	if err != nil {
+		return wrapErrno(fmt.Sprintf("set interface %d alt %d", num, alt), d.ref.Path, err)
+	}
+	return nil
 }
 
 // Control runs a synchronous control transfer on endpoint 0.
@@ -503,19 +506,19 @@ func (d *Device) Control(ctx context.Context, requestType, request uint8, value,
 		timeout:      ms,
 		data:         ptr,
 	}
-	// Checked as late as possible, with the description built first so nothing
-	// sits between the check and the syscall. An interface-recipient control
-	// request goes through the same checkintf() as a bulk transfer and can
-	// re-claim the interface just as readily; see releasing.
-	op := fmt.Sprintf("control transfer bmRequestType=0x%02x bRequest=0x%02x", requestType, request)
+	// Checked immediately before the syscall so nothing sits between the check
+	// and the ioctl; the diagnostic operation string is formatted only on error.
+	// An interface-recipient control request goes through the same checkintf()
+	// as a bulk transfer and can re-claim the interface just as readily; see
+	// releasing.
 	if err := d.refuseWhileReleasing(); err != nil {
 		return 0, err
 	}
-	n, err := d.ioctl(op, ioctlControl, unsafe.Pointer(&ct), false)
+	n, err := d.ioctl(ioctlControl, unsafe.Pointer(&ct), false)
 	runtime.KeepAlive(keep)
 	runtime.KeepAlive(&ct)
 	if err != nil {
-		return 0, err
+		return 0, wrapErrno(fmt.Sprintf("control transfer bmRequestType=0x%02x bRequest=0x%02x", requestType, request), d.ref.Path, err)
 	}
 	return n, nil
 }
@@ -554,23 +557,19 @@ func (d *Device) Transfer(ctx context.Context, endpoint uint8, data []byte, time
 		timeout: ms,
 		data:    ptr,
 	}
-	dir := "OUT"
-	if endpoint&endpointDirMask != 0 {
-		dir = "IN"
-	}
-	// The description is built first so that nothing but the call itself sits
-	// between the check and the syscall: the reader goroutine racing a Close is
+	// Checked immediately before the syscall so nothing but the call itself sits
+	// between the check and the ioctl: the reader goroutine racing a Close is
 	// exactly the caller this is here for, and every instruction in between
-	// widens the window the check leaves open. See releasing.
-	op := fmt.Sprintf("transfer %d bytes %s on endpoint 0x%02x", len(data), dir, endpoint)
+	// widens the window the check leaves open. The diagnostic operation string
+	// is formatted only on error. See releasing.
 	if err := d.refuseWhileReleasing(); err != nil {
 		return 0, err
 	}
-	n, err := d.ioctl(op, ioctlBulk, unsafe.Pointer(&bt), false)
+	n, err := d.ioctl(ioctlBulk, unsafe.Pointer(&bt), false)
 	runtime.KeepAlive(keep)
 	runtime.KeepAlive(&bt)
 	if err != nil {
-		return 0, err
+		return 0, wrapErrno(transferOp(len(data), endpoint), d.ref.Path, err)
 	}
 	// A conforming kernel cannot answer this. proc_bulk copies at most
 	// bt.length bytes and returns what usb_bulk_msg actually transferred, so
@@ -591,9 +590,17 @@ func (d *Device) Transfer(ctx context.Context, endpoint uint8, data []byte, time
 	// three call sites, which is why it is not repeated at any of them.
 	if n < 0 || n > len(data) {
 		return 0, fmt.Errorf("usbfs: %s on %s: the kernel reported %d bytes transferred, "+
-			"which is out of range for the buffer", op, d.ref.Path, n)
+			"which is out of range for the buffer", transferOp(len(data), endpoint), d.ref.Path, n)
 	}
 	return n, nil
+}
+
+func transferOp(n int, endpoint uint8) string {
+	dir := "OUT"
+	if endpoint&endpointDirMask != 0 {
+		dir = "IN"
+	}
+	return fmt.Sprintf("transfer %d bytes %s on endpoint 0x%02x", n, dir, endpoint)
 }
 
 // ---------------------------------------------------------------------------
@@ -608,9 +615,12 @@ func (d *Device) markClaimed(num int, st claimState) {
 
 func (d *Device) claim(num int) error {
 	n := uint32(num)
-	_, err := d.ioctl(fmt.Sprintf("claim interface %d", num), ioctlClaimInterface, unsafe.Pointer(&n), true)
+	_, err := d.ioctl(ioctlClaimInterface, unsafe.Pointer(&n), true)
 	runtime.KeepAlive(&n)
-	return err
+	if err != nil {
+		return wrapErrno(fmt.Sprintf("claim interface %d", num), d.ref.Path, err)
+	}
+	return nil
 }
 
 // releaseClaim issues USBDEVFS_RELEASEINTERFACE and nothing else. Giving up the
@@ -618,9 +628,12 @@ func (d *Device) claim(num int) error {
 // which attachDriver also needs.
 func (d *Device) releaseClaim(num int) error {
 	n := uint32(num)
-	_, err := d.ioctl(fmt.Sprintf("release interface %d", num), ioctlReleaseInterface, unsafe.Pointer(&n), true)
+	_, err := d.ioctl(ioctlReleaseInterface, unsafe.Pointer(&n), true)
 	runtime.KeepAlive(&n)
-	return err
+	if err != nil {
+		return wrapErrno(fmt.Sprintf("release interface %d", num), d.ref.Path, err)
+	}
+	return nil
 }
 
 // refuseWhileReleasing reports the error a transfer gets when it is submitted
@@ -644,20 +657,23 @@ func (d *Device) claimDetaching(num int, flags uint32, driver string) error {
 	// The kernel compares the whole fixed-size array, so the tail must stay
 	// zeroed; copy never writes past the name.
 	copy(dc.driver[:], driver)
-	_, err := d.ioctl(fmt.Sprintf("detach and claim interface %d", num), ioctlDisconnectClaim, unsafe.Pointer(&dc), true)
+	_, err := d.ioctl(ioctlDisconnectClaim, unsafe.Pointer(&dc), true)
 	runtime.KeepAlive(&dc)
-	return err
+	if err != nil {
+		return wrapErrno(fmt.Sprintf("detach and claim interface %d", num), d.ref.Path, err)
+	}
+	return nil
 }
 
 // detachDriver unbinds whatever kernel driver holds the interface, without
 // claiming it. Only used on kernels too old for USBDEVFS_DISCONNECT_CLAIM.
 func (d *Device) detachDriver(num int) error {
-	err := d.interfaceIoctl(num, ioctlDisconnect, fmt.Sprintf("detach kernel driver from interface %d", num))
+	err := d.interfaceIoctl(num, ioctlDisconnect)
 	// ENODATA means no driver was bound, which is the desired end state.
-	if err != nil && errors.Is(err, unix.ENODATA) {
+	if err == nil || errors.Is(err, unix.ENODATA) {
 		return nil
 	}
-	return err
+	return wrapErrno(fmt.Sprintf("detach kernel driver from interface %d", num), d.ref.Path, err)
 }
 
 // attachDriver asks the kernel to rebind the in-tree driver for the interface
@@ -706,11 +722,11 @@ func (d *Device) attachDriver(num int, verify bool) error {
 // connectDriver issues USBDEVFS_CONNECT for one interface, reading ENODATA -- no
 // driver wanted it -- as the success it is rather than as a failure to rebind.
 func (d *Device) connectDriver(num int) error {
-	err := d.interfaceIoctl(num, ioctlConnect, fmt.Sprintf("reattach kernel driver to interface %d", num))
-	if err != nil && errors.Is(err, unix.ENODATA) {
+	err := d.interfaceIoctl(num, ioctlConnect)
+	if err == nil || errors.Is(err, unix.ENODATA) {
 		return nil
 	}
-	return err
+	return wrapErrno(fmt.Sprintf("reattach kernel driver to interface %d", num), d.ref.Path, err)
 }
 
 // driverRebound is interfaceDriverBound with a short settle window, for use
@@ -764,15 +780,17 @@ func (d *Device) interfaceDriverBound(num int) (bound, known bool) {
 
 // interfaceIoctl runs USBDEVFS_IOCTL, the wrapper that targets one interface
 // with a nested request code.
-func (d *Device) interfaceIoctl(num int, code uintptr, op string) error {
+func (d *Device) interfaceIoctl(num int, code uintptr) error {
 	arg := usbdevfsIoctl{ifno: int32(num), ioctlCode: int32(code)}
-	_, err := d.ioctl(op, ioctlIoctl, unsafe.Pointer(&arg), true)
+	_, err := d.ioctl(ioctlIoctl, unsafe.Pointer(&arg), true)
 	runtime.KeepAlive(&arg)
 	return err
 }
 
 // ioctl issues one ioctl on the device fd and returns its non-negative result
-// (the transferred byte count, for the transfer ioctls).
+// (the transferred byte count, for the transfer ioctls) or the raw error.
+// Callers wrap errors with wrapErrno so the diagnostic operation string is
+// formatted only when an ioctl actually fails.
 //
 // retryEINTR must be false for anything that moves data: retrying a transfer
 // that the kernel may already have submitted could duplicate a write. It is
@@ -782,17 +800,17 @@ func (d *Device) interfaceIoctl(num int, code uintptr, op string) error {
 // SyscallConn().Control is used rather than File.Fd() so that a concurrent
 // Close cannot pull the descriptor out from under the syscall, and so the
 // descriptor is not silently switched to blocking mode as a side effect.
-func (d *Device) ioctl(op string, req uintptr, arg unsafe.Pointer, retryEINTR bool) (int, error) {
+func (d *Device) ioctl(req uintptr, arg unsafe.Pointer, retryEINTR bool) (int, error) {
 	if d.ioctlFn != nil {
-		return d.ioctlFn(op, req, arg, retryEINTR)
+		return d.ioctlFn(req, arg, retryEINTR)
 	}
-	return d.syscallIoctl(op, req, arg, retryEINTR)
+	return d.syscallIoctl(req, arg, retryEINTR)
 }
 
-func (d *Device) syscallIoctl(op string, req uintptr, arg unsafe.Pointer, retryEINTR bool) (int, error) {
+func (d *Device) syscallIoctl(req uintptr, arg unsafe.Pointer, retryEINTR bool) (int, error) {
 	rc, err := d.f.SyscallConn()
 	if err != nil {
-		return 0, wrapErrno(op, d.ref.Path, err)
+		return 0, err
 	}
 	var (
 		n     int
@@ -808,10 +826,10 @@ func (d *Device) syscallIoctl(op string, req uintptr, arg unsafe.Pointer, retryE
 			return
 		}
 	}); cerr != nil {
-		return 0, wrapErrno(op, d.ref.Path, cerr)
+		return 0, cerr
 	}
 	if errno != 0 {
-		return 0, wrapErrno(op, d.ref.Path, errno)
+		return 0, errno
 	}
 	return n, nil
 }

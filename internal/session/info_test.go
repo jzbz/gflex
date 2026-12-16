@@ -697,6 +697,30 @@ func TestPostUpdateInitOrder(t *testing.T) {
 	})
 }
 
+func TestReadVLimitRetryingReturnsContextCanceledDuringRetrySleep(t *testing.T) {
+	t.Parallel()
+	s, d := newTestSession(t, Options{Timeout: 20 * time.Millisecond})
+	// Leave CmdUserVLimit unanswered so attempt 1 times out and enters the
+	// 300 ms retry sleep.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	var timer *time.Timer
+	_, _, err := s.readVLimitRetrying(ctx, func(string) {
+		// Cancel during the 300 ms sleep that starts immediately after this log call.
+		timer = time.AfterFunc(20*time.Millisecond, cancel)
+	})
+	if timer != nil {
+		timer.Stop()
+	}
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("readVLimitRetrying err = %v, want context.Canceled", err)
+	}
+	if got := len(d.Sent()); got != 1 {
+		t.Errorf("sent %d frames, want 1 (retry sleep must stop before attempt 2)", got)
+	}
+}
+
 func TestFirmwareAtLeast(t *testing.T) {
 	s, d := newTestSession(t, Options{Timeout: time.Second})
 	d.SetResponse(proto.CmdFirmwareVersion, []byte("5.0.0\x00\x00\x00\x00\x00\x00\x00"))

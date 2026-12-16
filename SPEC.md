@@ -1470,7 +1470,10 @@ one interlock that needs a second key uses a self-describing name rather than a 
 7. **Refuse all of the above on a non-TTY stdin without `--yes`**, so a script cannot silently
    over-volt a load.
 8. **`--dry-run` must print the exact frame and MIDI bytes** for every command, including dangerous
-   ones. It is refused only where the frame cannot be known without first reading the device.
+   ones. It is refused only where the frame cannot be known without first reading the device. For
+   `firmware flash <image> --dry-run`, this prints the image metadata and the single MIDI jump frame
+   (`02 14`), because subsequent bootloader transfers are raw USB bulk frames without MIDI encoding
+   (§10.2).
 9. **Warn above 20 V** that an eMarker/EPR-rated 5 A cable is required, and that a fast-blinking red
    LED means exactly that.
 10. **`gflex raw`** — the escape hatch is guarded too, which nothing above anticipated. A read of a

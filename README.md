@@ -536,6 +536,10 @@ range validation whatsoever** — it will happily write any 16-bit value. This t
 frame can't be known without first reading the device (`firmware flash --recover`/`--fetch`, and
 `vlimit set`/`calibrate adc` given only half of a pair).
 
+`gflex firmware flash <image> --dry-run` prints the image metadata (version, page count, CRC) and the
+single MIDI jump frame (`02 14`): subsequent bootloader transfers are raw USB bulk frames without MIDI
+encoding (`SPEC.md` §10.2).
+
 `gflex firmware fetch --dry-run` prints the single serial read it would send and stops there: the device
 is not opened, the vendor service is not contacted, and `-o` is not written.
 

@@ -619,20 +619,21 @@ func decodePage(raw json.RawMessage) ([]byte, *int, error) {
 // short page, which is precisely the wrongly-split image that can flash and
 // verify cleanly (SPEC.md §10.2, §14.12).
 func decodeChunkedPage(raw json.RawMessage) ([]byte, *int, error) {
+	// Validate the "chunks" object before unmarshalling into wp:
+	// encoding/json silently overwrites duplicate keys in a map and allocates
+	// an entry for every key it sees, so a hostile page object with thousands
+	// of chunk keys would allocate a huge map before any count check ran.
+	// Scanning tokens first enforces both the ChunksPerPage ceiling and
+	// uniqueness in O(ChunksPerPage) memory (SPEC.md §10.3).
+	if err := validateChunkKeys(raw); err != nil {
+		return nil, nil, err
+	}
 	var wp wirePage
 	if err := json.Unmarshal(raw, &wp); err != nil {
 		return nil, nil, fmt.Errorf("%w: page object: %w", ErrBadPageLength, err)
 	}
 	if len(wp.Chunks) == 0 {
 		return nil, nil, fmt.Errorf("%w: page object carries no chunks", ErrBadPageLength)
-	}
-	// Unmarshalling into a map keeps the last of two equal keys and says
-	// nothing, so {"0":[1],"0":[9],"1":...,"7":...} has eight distinct keys
-	// and passes every count below while one chunk's bytes were silently
-	// dropped. SPEC.md §10.3 promises a duplicated chunk map is refused; this
-	// is where that is kept.
-	if key, dup := duplicateChunkKey(raw); dup {
-		return nil, nil, fmt.Errorf("%w: page has chunk %q more than once", ErrBadPageLength, key)
 	}
 	if len(wp.Chunks) != ChunksPerPage {
 		return nil, nil, fmt.Errorf("%w: page has %d chunks, want exactly %d",
@@ -655,34 +656,41 @@ func decodeChunkedPage(raw json.RawMessage) ([]byte, *int, error) {
 	return out, wp.PageID, nil
 }
 
-// duplicateChunkKey reports the first key that appears twice in raw's
-// "chunks" object. raw has already unmarshalled cleanly, so the token walk can
-// rely on the shape; anything unexpected is left for the caller's own checks
-// and reported as no duplicate. The member name is matched the way
-// encoding/json matches it, case-insensitively, so this inspects the same
-// object the map was filled from.
-func duplicateChunkKey(raw []byte) (string, bool) {
+// validateChunkKeys streams raw's tokens to reject duplicate chunk keys or
+// more than ChunksPerPage keys before json.Unmarshal allocates wp.Chunks.
+//
+// The member name is matched the way encoding/json matches it,
+// case-insensitively, so this inspects the same object(s) the map would be
+// filled from.
+func validateChunkKeys(raw []byte) error {
 	dec := json.NewDecoder(bytes.NewReader(raw))
-	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
-		return "", false
+	t, err := dec.Token()
+	if err != nil {
+		return fmt.Errorf("%w: page object: %w", ErrBadPageLength, err)
+	}
+	if t != json.Delim('{') {
+		return fmt.Errorf("%w: page object: expected JSON object", ErrBadPageLength)
 	}
 	seen := make(map[string]bool, ChunksPerPage)
+	var skip json.RawMessage
 	for dec.More() {
 		t, err := dec.Token()
 		if err != nil {
-			return "", false
+			return fmt.Errorf("%w: page object: %w", ErrBadPageLength, err)
 		}
-		name, _ := t.(string)
+		name, ok := t.(string)
+		if !ok {
+			return fmt.Errorf("%w: page object: expected member name", ErrBadPageLength)
+		}
 		if !strings.EqualFold(name, "chunks") {
-			var skip json.RawMessage
-			if dec.Decode(&skip) != nil {
-				return "", false
+			if err := dec.Decode(&skip); err != nil {
+				return fmt.Errorf("%w: page object: %w", ErrBadPageLength, err)
 			}
 			continue
 		}
 		t, err = dec.Token()
 		if err != nil {
-			return "", false
+			return fmt.Errorf("%w: page object: %w", ErrBadPageLength, err)
 		}
 		if t == nil {
 			// A null "chunks" member leaves later "chunks" members to populate
@@ -690,28 +698,40 @@ func duplicateChunkKey(raw []byte) (string, bool) {
 			continue
 		}
 		if t != json.Delim('{') {
-			return "", false
+			return fmt.Errorf("%w: page object: chunks must be a JSON object", ErrBadPageLength)
 		}
 		for dec.More() {
 			kt, err := dec.Token()
 			if err != nil {
-				return "", false
+				return fmt.Errorf("%w: page object: %w", ErrBadPageLength, err)
 			}
-			key, _ := kt.(string)
+			key, ok := kt.(string)
+			if !ok {
+				return fmt.Errorf("%w: page object: expected chunk key", ErrBadPageLength)
+			}
 			if seen[key] {
-				return key, true
+				return fmt.Errorf("%w: page has chunk %q more than once", ErrBadPageLength, key)
+			}
+			if len(seen) >= ChunksPerPage {
+				return fmt.Errorf("%w: page has more than %d chunks, want exactly %d",
+					ErrBadPageLength, ChunksPerPage, ChunksPerPage)
 			}
 			seen[key] = true
-			var skip json.RawMessage
-			if dec.Decode(&skip) != nil {
-				return "", false
+			if err := dec.Decode(&skip); err != nil {
+				return fmt.Errorf("%w: page object: %w", ErrBadPageLength, err)
 			}
 		}
 		if _, err := dec.Token(); err != nil {
-			return "", false
+			return fmt.Errorf("%w: page object: %w", ErrBadPageLength, err)
 		}
 	}
-	return "", false
+	if _, err := dec.Token(); err != nil {
+		return fmt.Errorf("%w: page object: %w", ErrBadPageLength, err)
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return fmt.Errorf("%w: page object: unexpected trailing data", ErrBadPageLength)
+	}
+	return nil
 }
 
 // decodeChunk converts one chunk: an array of byte values, or a base64/hex

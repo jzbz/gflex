@@ -204,26 +204,30 @@ func (a *App) drainMonitor(enc *json.Encoder, frames <-chan []byte, errs <-chan 
 }
 
 func (a *App) printMonitorFrame(enc *json.Encoder, at time.Time, dir string, frame []byte, ferr error) {
-	ev := monitorEvent{Time: at.Format(time.RFC3339Nano), Dir: dir, Frame: proto.Hex(frame)}
-	decoded := ""
-	if ferr != nil {
-		ev.Error = ferr.Error()
-		decoded = ferr.Error()
-	} else if parsed, err := proto.Parse(frame); err == nil {
-		ev.Cmd = parsed.Cmd.String()
-		ev.Code = uint8(parsed.Cmd)
-		ev.Write = parsed.Write
-		ev.Payload = proto.Hex(parsed.Payload)
-		decoded = describeFrame(parsed)
-		if len(parsed.Payload) > 0 {
-			decoded += "  " + payloadDisplay(parsed.Payload)
-		}
-	}
+	frameHex := proto.Hex(frame)
 	if a.AsJSON {
+		ev := monitorEvent{Time: at.Format(time.RFC3339Nano), Dir: dir, Frame: frameHex}
+		if ferr != nil {
+			ev.Error = ferr.Error()
+		} else if parsed, err := proto.Parse(frame); err == nil {
+			ev.Cmd = parsed.Cmd.String()
+			ev.Code = uint8(parsed.Cmd)
+			ev.Write = parsed.Write
+			ev.Payload = proto.Hex(parsed.Payload)
+		}
 		_ = enc.Encode(ev) // a closed stdout is not worth aborting a monitor for
 		return
 	}
-	fmt.Fprintf(a.stdout, "%-12s %-3s %-34s %s\n", at.Format("15:04:05.000"), dir, proto.Hex(frame), decoded)
+	decoded := ""
+	if ferr != nil {
+		decoded = ferr.Error()
+	} else if parsed, err := proto.Parse(frame); err == nil {
+		decoded = describeFrame(parsed)
+		if len(parsed.Payload) > 0 {
+			decoded += "  " + payloadDisplay(parsed.Payload, proto.Hex(parsed.Payload))
+		}
+	}
+	fmt.Fprintf(a.stdout, "%-12s %-3s %-34s %s\n", at.Format("15:04:05.000"), dir, frameHex, decoded)
 }
 
 // monitorDrops installs the drop hook on fr and returns the channel it feeds.

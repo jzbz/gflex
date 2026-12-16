@@ -113,10 +113,10 @@ func (d *Device) sysfsConfiguration() (uint8, bool) {
 // was just changed.
 func (d *Device) SetConfiguration(value uint8) error {
 	v := uint32(value)
-	_, err := d.ioctl(fmt.Sprintf("set configuration %d", value), ioctlSetConfiguration, unsafe.Pointer(&v), true)
+	_, err := d.ioctl(ioctlSetConfiguration, unsafe.Pointer(&v), true)
 	runtime.KeepAlive(&v)
 	if err != nil {
-		return err
+		return wrapErrno(fmt.Sprintf("set configuration %d", value), d.ref.Path, err)
 	}
 	d.mu.Lock()
 	d.cfg = nil

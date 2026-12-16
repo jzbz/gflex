@@ -1182,6 +1182,28 @@ func TestChunkedPageRejectsBadGeometry(t *testing.T) {
 			t.Errorf("error = %v", err)
 		}
 	})
+
+	t.Run("over-key chunks object rejected before map allocation", func(t *testing.T) {
+		var sb strings.Builder
+		sb.WriteString(`{"app_bin":[{"pg_id":0,"chunks":{`)
+		for i := 0; i < 500; i++ {
+			if i > 0 {
+				sb.WriteString(",")
+			}
+			fmt.Fprintf(&sb, `"%d":[1]`, i)
+		}
+		sb.WriteString(`}}]}`)
+		_, err := ParseImage([]byte(sb.String()), LoadOptions{})
+		if err == nil {
+			t.Fatal("accepted a page object with 500 chunk keys")
+		}
+		if !errors.Is(err, ErrBadPageLength) {
+			t.Errorf("error = %v, want it to wrap ErrBadPageLength", err)
+		}
+		if !strings.Contains(err.Error(), "more than") {
+			t.Errorf("error = %v, want it to say the chunk count exceeded the limit", err)
+		}
+	})
 }
 
 // printableASCII keeps its own loop -- it takes a string that may be megabytes

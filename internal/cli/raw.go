@@ -153,7 +153,8 @@ func emitRawResponse(f Formatter, resp proto.Frame) {
 	f.KV("cmd", "command", resp.Cmd.String(), fmt.Sprintf("%s (%d)", resp.Cmd, uint8(resp.Cmd)))
 	f.KV("write", "write flag", resp.Write, fmt.Sprintf("%t", resp.Write))
 	f.KV("scratchpad", "scratchpad flag", resp.Scratchpad, fmt.Sprintf("%t", resp.Scratchpad))
-	f.KV("payload", "payload", proto.Hex(resp.Payload), payloadDisplay(resp.Payload))
+	payloadHex := proto.Hex(resp.Payload)
+	f.KV("payload", "payload", payloadHex, payloadDisplay(resp.Payload, payloadHex))
 	f.KV("payload_len", "payload length", len(resp.Payload), fmt.Sprintf("%d", len(resp.Payload)))
 	// The one unit measured CLEARS both flag bits on the way back: `tx 04 92 13
 	// 88` came home as `rx 04 12 13 88` (SPEC.md §14.13), which is why masking
@@ -168,11 +169,11 @@ func emitRawResponse(f Formatter, resp proto.Frame) {
 	}
 }
 
-func payloadDisplay(p []byte) string {
+func payloadDisplay(p []byte, hexStr string) string {
 	if len(p) == 0 {
 		return "(empty)"
 	}
-	out := proto.Hex(p)
+	out := hexStr
 	if s := proto.DecodeString(p); s != "" && len(s) >= len(p)/2 {
 		out += fmt.Sprintf("   %q", s)
 	}
