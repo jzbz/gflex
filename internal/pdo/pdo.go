@@ -14,7 +14,7 @@
 //
 // # Relationship to the vendor application
 //
-// Two decoding behaviours are deliberately better than the vendor app's:
+// Three decoding behaviours are deliberately better than the vendor app's:
 //
 //   - The vendor silently discards Battery (type 1) and Variable (type 2) PDOs.
 //     This package decodes them, classifies them and reports them; see
@@ -623,11 +623,11 @@ func decodeAugmented(p *PDO, raw uint32) {
 		// Seven bits of 50 mA reach 6.35 A; see MaxCableCurrentA.
 		p.MaxCurrentA, p.DeclaredMaxCurrentA = boundCurrent(0.05 * float64(raw&0x7F))
 		// Bit 27, "PPS Power Limited": the Maximum Current above is not held
-		// across the whole range. SPEC.md §9.4 does not list this bit — the
-		// vendor's library does not decode it either — and ignoring it credits
-		// most real chargers with a current they will not supply near the top of
-		// their range, which is the direction that destroys hardware. See the
-		// PDO struct and applyPPSPowerBudget.
+		// across the whole range (SPEC.md §9.4 — the vendor's library does not
+		// decode it either); ignoring it credits most real chargers with a
+		// current they will not supply near the top of their range, which is
+		// the direction that destroys hardware. See the PDO struct and
+		// applyPPSPowerBudget.
 		p.PPSPowerLimited = (raw>>27)&1 != 0
 		p.Valid = p.MinVoltageV > 0 && p.MaxVoltageV > 0 &&
 			p.MaxVoltageV >= p.MinVoltageV && p.MaxCurrentA > 0

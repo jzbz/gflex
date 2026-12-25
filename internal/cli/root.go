@@ -37,10 +37,11 @@ type App struct {
 	// §3.4). openRawMIDI sets it; midiPresenceMeaningful is what reads it.
 	//
 	// It is not about which unit is on the other end -- it is about whether
-	// rawmidi.Discover can recognise that unit again. Discover classifies a
-	// port by vendor ID, and the weaker tiers exist only inside the selection
-	// this process already made, so a port taken by name or by fallback is one
-	// Discover will keep answering "not a VFLEX" about, whatever is attached.
+	// devicePresent (via rawmidi.Discover) will recognise that unit again.
+	// devicePresent checks the USB vendor ID alone, and the weaker tiers exist
+	// only inside the selection this process already made, so a port taken by
+	// name or by fallback is one devicePresent will keep answering false about,
+	// whatever is attached.
 	midiPortVIDConfirmed bool
 	// AsJSON is --json.
 	AsJSON bool
@@ -317,7 +318,7 @@ func (a *App) applyEnv(cmd *cobra.Command) error {
 		// second reason: near-zero pacing is the one thing SPEC.md §14.15
 		// measured as lossy. 1 ns dropped 2.5% and 3.3% of commands on the two
 		// units, while 1 ms and 100 µs were clean over 120 trials each on both
-		// (and 30 writes on the first unit, the only one written to). Since the
+		// (plus 30 writes on unit 1 and 30 alternating writes on unit 2). Since the
 		// default is now that clean 1 ms, someone reaching for 0 wants to go faster
 		// still, and the measurement says there is nothing there: 100 µs turned
 		// in 0.043 s per `info` against 1 ms's 0.045 s, inside the noise,

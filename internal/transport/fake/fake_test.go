@@ -763,8 +763,8 @@ func TestTypicalIdentityAndSettings(t *testing.T) {
 		t.Errorf("serial = %q, want %q", got, TypicalSerial)
 	}
 	// The chip UUID's payload length is asserted as well as its contents:
-	// hardware answers with 16 bytes, not the 8 §6.4's table claims, and
-	// proto's stringLen carries the corrected value (SPEC.md §14,
+	// hardware answers with 16 bytes, not the 8 the vendor's table claims, and
+	// proto's stringLen carries the corrected value (SPEC.md §6.4, §14
 	// "Corrections this produced").
 	uuid := read(proto.CmdChipUUID).Payload
 	if got := proto.DecodeString(uuid); got != TypicalChipUUID {

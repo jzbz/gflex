@@ -99,3 +99,68 @@ func TestRawSendsAFrameAtTheCeilingUnwarned(t *testing.T) {
 		t.Errorf("the frame never reached the device; frames: %v", cmdNames(dev.Sent()))
 	}
 }
+
+// TestRawAnyLengthChecksTransmittedBytes is the regression test for
+// `raw --any-length --no-ack` hiding trailing bytes from CheckRawFrame.
+//
+// proto.Parse slices Payload to raw[2:declared] whenever 2 <= declared <=
+// len(raw), so `02 12 bb 80` parsed with an empty Payload and `03 11 00 99`
+// parsed as the 1-byte PDO chunk read -- both passing CheckRawFrame silently
+// while SendNoACK transmitted all four bytes verbatim.
+func TestRawAnyLengthChecksTransmittedBytes(t *testing.T) {
+	cases := []struct {
+		name     string
+		hex      string
+		wantWarn string
+	}{
+		{
+			name:     "truncated length hides voltage payload",
+			hex:      "02 12 bb 80",
+			wantWarn: "bypassing every range check",
+		},
+		{
+			name:     "truncated length disguises extra bytes as PDO chunk read",
+			hex:      "03 11 00 99",
+			wantWarn: "write flag is clear but the frame carries a payload",
+		},
+		{
+			name:     "zero length byte with no payload still confirms",
+			hex:      "00 12",
+			wantWarn: "--any-length",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dev := fake.NewTypical()
+			tr := newFakeTree(t, dev)
+
+			// Non-TTY stdin without --yes must refuse before touching the device.
+			err := tr.run(t, "raw", "--any-length", "--no-ack", tc.hex)
+			if err == nil {
+				t.Fatalf("`raw --any-length --no-ack %s` went through without confirmation", tc.hex)
+			}
+			if code := ExitCode(err); code != ExitRefused {
+				t.Errorf("ExitCode = %d, want ExitRefused (%d): %v", code, ExitRefused, err)
+			}
+			if len(dev.Sent()) != 0 {
+				t.Errorf("device received frames despite refusal: %v", cmdNames(dev.Sent()))
+			}
+			if !strings.Contains(tr.stderr.String(), tc.wantWarn) {
+				t.Errorf("stderr did not contain %q:\n%s", tc.wantWarn, tr.stderr.String())
+			}
+		})
+	}
+
+	// Control: a well-formed documented read stays unconfirmed even with --no-ack.
+	t.Run("well-formed read passes silently", func(t *testing.T) {
+		dev := fake.NewTypical()
+		tr := newFakeTree(t, dev)
+		if err := tr.run(t, "raw", "--no-ack", "02 08"); err != nil {
+			t.Fatalf("well-formed read was refused: %v", err)
+		}
+		if !tr.sent(t, proto.CmdSerialNumber) {
+			t.Errorf("serial read was not sent; frames: %v", cmdNames(dev.Sent()))
+		}
+	})
+}

@@ -84,7 +84,7 @@ const (
 	CaveatCableCurrentBound = "current_bounded_by_cable"
 
 	// CaveatPPSPowerLimited means the verdict rests on a PPS APDO that sets the
-	// USB-PD Power Limited bit (SPEC.md §9.4 does not list it; see
+	// USB-PD Power Limited bit (SPEC.md §9.4 — ignored by VENDOR-LIB; see
 	// decodeAugmented): the source does not hold that APDO's Maximum Current
 	// across its whole range, and what it can supply at the requested voltage is
 	// bounded by a power budget this scan cannot read. Where the fixed PDOs

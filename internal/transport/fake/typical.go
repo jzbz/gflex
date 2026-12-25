@@ -93,8 +93,8 @@ func NewTypical() *Device {
 	// Identity strings are read-only, NUL-padded to their fixed lengths. Those
 	// lengths are proto's stringLen table, which carries the measured ones:
 	// CMD_CHIP_UUID returns 16 bytes ("1732abcd7fc0bcc1" on the unit that was
-	// brought up), not the 8 §6.4's table claims -- see SPEC.md §14,
-	// "Corrections this produced". TypicalChipUUID fills all sixteen so the
+	// brought up), not the 8 the vendor's table claims -- see SPEC.md §6.4 and
+	// §14, "Corrections this produced". TypicalChipUUID fills all sixteen so the
 	// fake serves a UUID the shape hardware sends rather than a half-padded
 	// one; the value stays mnemonic so a failing test names itself.
 	d.SetResponse(proto.CmdSerialNumber, padString(TypicalSerial, 8))

@@ -33,10 +33,11 @@ func newMonitorCommand(app *App) *cobra.Command {
 		Long: "monitor opens the transport and prints every frame the device sends, decoded and\n" +
 			"timestamped. It sends nothing itself.\n\n" +
 			"This is a bring-up tool, and it did its first job: SPEC.md §14.14 and §14.13 were\n" +
-			"settled with it and nothing else -- the device sends nothing unsolicited, and it\n" +
-			"clears the write and scratchpad flag bits rather than echoing them. What is left\n" +
-			"is watching for frames the decoder discards, which nothing else surfaces at all\n" +
-			"(SPEC.md §3.3), and confirming either answer on a second unit or firmware.\n\n" +
+			"settled with it and corroborated on a second unit -- the device sends nothing\n" +
+			"unsolicited, and it clears the write and scratchpad flag bits rather than echoing\n" +
+			"them. What is left is watching for frames the decoder discards, which nothing else\n" +
+			"surfaces at all (SPEC.md §3.3), and confirming either answer on another firmware\n" +
+			"revision.\n\n" +
 			"Only the receive direction is visible here, because the ALSA rawmidi node does not\n" +
 			"loop back what another process writes. To see both directions of a real exchange,\n" +
 			"run the command you want to watch with -v, which traces the session's own frames.\n\n" +

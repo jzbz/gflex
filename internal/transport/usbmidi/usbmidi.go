@@ -249,25 +249,48 @@ func OpenWithOptions(ref usbfs.DeviceRef, opts Options) (proto.Transport, error)
 	if err := dev.ClaimInterface(iface.Number, true); err != nil {
 		return nil, fmt.Errorf("usbmidi: claim interface %d on %s: %w", iface.Number, ref.Path, err)
 	}
-	// Registered after the close deferral above so it runs first: release, then
-	// close. A bail-out from here on must put snd-usb-audio back.
-	defer func() {
-		if !ok {
-			_ = dev.ReleaseInterface(iface.Number)
-		}
-	}()
 
 	// Alt 0 is already current after a claim; setting it again is a needless
-	// round trip that some devices dislike.
-	if iface.Alt != 0 {
-		if err := dev.SetInterface(iface.Number, iface.Alt); err != nil {
-			return nil, fmt.Errorf("usbmidi: select interface %d alt %d on %s: %w", iface.Number, iface.Alt, ref.Path, err)
-		}
+	// round trip that some devices dislike. If SetInterface fails, release the
+	// interface explicitly and join any ReleaseInterface error (including
+	// usbfs.ErrDriverNotRebound) rather than discarding it in a defer.
+	if err := setAltOrRelease(dev, iface, ref.Path); err != nil {
+		return nil, err
 	}
 
 	t := newTransport(dev, ref, iface, in, out, opts)
 	ok = true
 	return t, nil
+}
+
+type altSetter interface {
+	SetInterface(num, alt int) error
+	ReleaseInterface(num int) error
+}
+
+func setAltOrRelease(dev altSetter, iface usbfs.Interface, path string) error {
+	if iface.Alt == 0 {
+		return nil
+	}
+	err := dev.SetInterface(iface.Number, iface.Alt)
+	if err == nil {
+		return nil
+	}
+	setErr := fmt.Errorf("usbmidi: select interface %d alt %d on %s: %w", iface.Number, iface.Alt, path, err)
+	if rerr := dev.ReleaseInterface(iface.Number); rerr != nil {
+		return errors.Join(setErr, formatReleaseError(iface.Number, rerr))
+	}
+	return setErr
+}
+
+// formatReleaseError turns a ReleaseInterface failure into the user-facing
+// wording about the ALSA MIDI port, preserving the underlying sentinel.
+func formatReleaseError(ifaceNum int, err error) error {
+	note := "the ALSA MIDI port may stay missing until replug"
+	if errors.Is(err, usbfs.ErrDriverNotRebound) {
+		note = "snd-usb-audio did not rebind; the ALSA MIDI port stays missing until replug"
+	}
+	return fmt.Errorf("usbmidi: release interface %d (%s): %w", ifaceNum, note, err)
 }
 
 // OpenAuto finds the single attached VFLEX by vendor ID and opens it.
@@ -279,8 +302,9 @@ func OpenAuto() (proto.Transport, usbfs.DeviceRef, error) {
 	switch len(refs) {
 	case 0:
 		// The product ID is deliberately not part of the match: the vendor's
-		// own app filters on the vendor ID alone and no PID is corroborated
-		// anywhere (SPEC.md §14.1).
+		// own app filters on the vendor ID alone, and while PID 0x800F was
+		// measured in application mode (SPEC.md §14.1), no bootloader-mode PID
+		// is recorded (§14.16) and VID-only matching covers both.
 		return nil, usbfs.DeviceRef{}, fmt.Errorf("%w (vendor %04x); check that the device is attached and that the udev rule granting access to /dev/bus/usb is installed", ErrNoDevice, proto.VendorID)
 	case 1:
 	default:
@@ -543,17 +567,7 @@ func (t *transport) Close() error {
 		t.cancel() // refuse any transfer not yet submitted
 		var errs []error
 		if err := t.dev.ReleaseInterface(t.iface.Number); err != nil {
-			// The same sentence in two certainties, because the two cases carry
-			// different ones. A release that merely failed says nothing about
-			// where the driver ended up, so the note hedges; a release carrying
-			// ErrDriverNotRebound has already read sysfs and found the interface
-			// driverless, so the hedge would be false modesty. Only this layer
-			// knows the driver by name.
-			note := "the ALSA MIDI port may stay missing until replug"
-			if errors.Is(err, usbfs.ErrDriverNotRebound) {
-				note = "snd-usb-audio did not rebind; the ALSA MIDI port stays missing until replug"
-			}
-			errs = append(errs, fmt.Errorf("usbmidi: release interface %d (%s): %w", t.iface.Number, note, err))
+			errs = append(errs, formatReleaseError(t.iface.Number, err))
 		}
 		if err := t.dev.Close(); err != nil {
 			errs = append(errs, fmt.Errorf("usbmidi: close %s: %w", t.ref.Path, err))

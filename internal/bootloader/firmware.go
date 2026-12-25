@@ -341,11 +341,15 @@ func normalisePages(raw json.RawMessage, pageSize int) ([][]byte, error) {
 
 	// A single string: the whole image, base64 or hex.
 	if trimmed[0] == '"' {
+		size, err := effectivePageSize(pageSize)
+		if err != nil {
+			return nil, err
+		}
 		var s string
 		if err := json.Unmarshal(trimmed, &s); err != nil {
 			return nil, fmt.Errorf("%w: firmware payload string: %w", ErrBadPageLength, err)
 		}
-		b, err := decodeByteString(s)
+		b, err := decodeByteString(s, MaxPages*size)
 		if err != nil {
 			return nil, err
 		}
@@ -595,7 +599,7 @@ func decodePage(raw json.RawMessage) ([]byte, *int, error) {
 		if err := json.Unmarshal(trimmed, &s); err != nil {
 			return nil, nil, fmt.Errorf("%w: page string: %w", ErrBadPageLength, err)
 		}
-		b, err := decodeByteString(s)
+		b, err := decodeByteString(s, maxPageSize)
 		return b, nil, err
 	case '{':
 		return decodeChunkedPage(trimmed)
@@ -754,7 +758,7 @@ func decodeChunk(raw json.RawMessage) ([]byte, error) {
 		if err := json.Unmarshal(trimmed, &s); err != nil {
 			return nil, fmt.Errorf("%w: chunk string: %w", ErrBadPageLength, err)
 		}
-		return decodeByteString(s)
+		return decodeByteString(s, maxPageSize)
 	default:
 		return nil, fmt.Errorf("%w: chunk is neither an array nor a string", ErrBadPageLength)
 	}
@@ -825,15 +829,35 @@ func decodeByteArray(raw json.RawMessage, max int) ([]byte, error) {
 // interpretations. A leading "0x" is honoured as a hex marker only when what
 // follows it is hex; otherwise those two characters are payload like any
 // others.
-func decodeByteString(s string) ([]byte, error) {
+// max is the largest decoded byte count the caller's geometry can accept,
+// matching decodeByteArray's before-you-allocate ceiling: non-whitespace input
+// past the maximum encoded length for max bytes is refused while stripping so
+// an oversized local JSON string cannot allocate hundreds of megabytes before
+// splitFlat or newFirmware rejects it.
+func decodeByteString(s string, max int) ([]byte, error) {
+	maxEncoded := 0
+	if max > 0 {
+		maxEncoded = max*2 + 2 // optional 0x prefix + 2 hex digits per byte
+		if b64Max := ((max + 2) / 3) * 4; b64Max > maxEncoded {
+			maxEncoded = b64Max
+		}
+	}
 	var sb strings.Builder
-	sb.Grow(len(s))
+	grow := len(s)
+	if maxEncoded > 0 && grow > maxEncoded {
+		grow = maxEncoded
+	}
+	sb.Grow(grow)
 	for _, r := range s {
 		switch r {
 		case ' ', '\t', '\r', '\n':
 			// Hex dumps are often whitespace-separated; base64 is often
 			// line-wrapped. Neither encoding uses whitespace as data.
 		default:
+			if maxEncoded > 0 && sb.Len() >= maxEncoded {
+				return nil, fmt.Errorf("%w: byte string exceeds the %d bytes the page geometry can address",
+					ErrBadPageLength, max)
+			}
 			sb.WriteRune(r)
 		}
 	}
@@ -858,6 +882,10 @@ func decodeByteString(s string) ([]byte, error) {
 			return nil, fmt.Errorf("%w: odd-length hex string (%d digits); the image is likely truncated",
 				ErrBadPageLength, len(hexBody))
 		}
+		if max > 0 && len(hexBody)/2 > max {
+			return nil, fmt.Errorf("%w: byte string decodes to %d bytes, exceeding the %d bytes the page geometry can address",
+				ErrBadPageLength, len(hexBody)/2, max)
+		}
 		b, err := hex.DecodeString(hexBody)
 		if err != nil {
 			return nil, fmt.Errorf("%w: hex page: %w", ErrBadPageLength, err)
@@ -872,6 +900,10 @@ func decodeByteString(s string) ([]byte, error) {
 		base64.URLEncoding, base64.RawURLEncoding,
 	} {
 		if b, err := enc.DecodeString(clean); err == nil {
+			if max > 0 && len(b) > max {
+				return nil, fmt.Errorf("%w: byte string decodes to %d bytes, exceeding the %d bytes the page geometry can address",
+					ErrBadPageLength, len(b), max)
+			}
 			return b, nil
 		}
 	}

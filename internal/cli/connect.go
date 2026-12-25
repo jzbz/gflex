@@ -552,14 +552,20 @@ func describeUSB(r usbfs.DeviceRef) string {
 // Presence is judged on the USB vendor ID rather than the port name. The vendor
 // app matches names only, which is why its firmware-update jump can report
 // failure on a unit whose port name lacks "vflex" even though the jump
-// succeeded (SPEC.md §3.4); anchoring on the VID avoids that bug entirely.
+// succeeded (SPEC.md §3.4); anchoring on the VID avoids that bug entirely and
+// keeps an unrelated virtual or loopback port named "vflex" from forging
+// presence for a real unit.
 func devicePresent() bool {
 	ports, err := rawmidi.Discover()
 	if err != nil {
 		return false
 	}
+	return hasVendorPort(ports)
+}
+
+func hasVendorPort(ports []rawmidi.PortInfo) bool {
 	for _, p := range ports {
-		if p.IsVFlex {
+		if p.VendorID == proto.VendorID {
 			return true
 		}
 	}

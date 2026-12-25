@@ -604,7 +604,7 @@ func TestVLimitWideningProceedsWithYes(t *testing.T) {
 	if err := tr.run(t, "vlimit", "set", "--low", "5000mV", "--high", "20000mV", "--yes"); err != nil {
 		t.Fatalf("`vlimit set --low 5000mV --high 20000mV --yes`: %v", err)
 	}
-	// HIGH goes before LOW on the wire in both directions (SPEC.md §6.2), which
+	// HIGH goes before LOW on the wire in both directions (SPEC.md §6.5), which
 	// EncodeVLimit is what holds; comparing the stored bytes checks the order as
 	// well as the values.
 	want := proto.EncodeVLimit(5000, 20000)

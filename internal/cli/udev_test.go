@@ -288,7 +288,12 @@ func TestInstallUdevReportsAnInterruptedRun(t *testing.T) {
 	// -- and only Diag does: App.run skips Flush on a failing command, which
 	// would swallow a Note.
 	got := errOut.String()
-	for _, want := range []string{path, "udevadm control --reload-rules"} {
+	for _, want := range []string{
+		path,
+		"udevadm control --reload-rules",
+		"--subsystem-match=usb",
+		fmt.Sprintf("--attr-match=idVendor=%04x", proto.VendorID),
+	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("stderr does not mention %q:\n%s", want, got)
 		}

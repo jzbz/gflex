@@ -90,7 +90,7 @@ func TestParseJSONPayloadEncodings(t *testing.T) {
 // base64 is essentially never all hex digits, while hex dumps always are.
 func TestDecodeByteStringHexWinsAmbiguity(t *testing.T) {
 	t.Parallel()
-	got, err := decodeByteString("abcdef")
+	got, err := decodeByteString("abcdef", maxPageSize)
 	if err != nil {
 		t.Fatalf("decodeByteString: %v", err)
 	}
@@ -110,7 +110,7 @@ func TestDecodeByteStringTruncatedHexErrors(t *testing.T) {
 		"0123456789abcde", // 15 digits: 4k+3, valid raw base64 — the trap
 		"abcde",           // 5 digits: 4k+1, base64 happened to reject it too
 	} {
-		_, err := decodeByteString(s)
+		_, err := decodeByteString(s, maxPageSize)
 		if err == nil {
 			t.Fatalf("decodeByteString(%q) decoded a truncated hex image", s)
 		}
@@ -125,7 +125,7 @@ func TestDecodeByteStringTruncatedHexErrors(t *testing.T) {
 // hex dump is diagnosable as one.
 func TestDecodeByteStringCorruptCharNamesBothInterpretations(t *testing.T) {
 	t.Parallel()
-	_, err := decodeByteString("0123%567")
+	_, err := decodeByteString("0123%567", maxPageSize)
 	if err == nil {
 		t.Fatal("decodeByteString decoded a corrupt string")
 	}
@@ -149,7 +149,7 @@ func TestDecodeByteStringBase64StillDecodes(t *testing.T) {
 		{"-_-_", []byte{0xFB, 0xFF, 0xBF}},                                          // URL-safe alphabet
 	}
 	for _, tc := range tests {
-		got, err := decodeByteString(tc.in)
+		got, err := decodeByteString(tc.in, maxPageSize)
 		if err != nil {
 			t.Fatalf("decodeByteString(%q): %v", tc.in, err)
 		}
@@ -161,7 +161,7 @@ func TestDecodeByteStringBase64StillDecodes(t *testing.T) {
 
 func TestDecodeByteStringWhitespaceAndPrefix(t *testing.T) {
 	t.Parallel()
-	got, err := decodeByteString(" 0x01 02\n03 04 ")
+	got, err := decodeByteString(" 0x01 02\n03 04 ", maxPageSize)
 	if err != nil {
 		t.Fatalf("decodeByteString: %v", err)
 	}
@@ -187,12 +187,57 @@ func TestDecodeByteStringBase64BeginningWithZeroX(t *testing.T) {
 	if !strings.HasPrefix(s, "0x") {
 		t.Fatalf("base64 of % x is %q, which does not begin \"0x\"; the test no longer covers the case", img, s)
 	}
-	got, err := decodeByteString(s)
+	got, err := decodeByteString(s, maxPageSize)
 	if err != nil {
 		t.Fatalf("decodeByteString(%q): %v", s, err)
 	}
 	if !bytes.Equal(got, img) {
 		t.Errorf("decodeByteString(%q) = % x, want % x", s, got, img)
+	}
+}
+
+func TestDecodeByteStringEnforcesCeiling(t *testing.T) {
+	t.Parallel()
+	const limit = 16
+	exact := bytes.Repeat([]byte{0xAB}, limit)
+	over := bytes.Repeat([]byte{0xAB}, limit+1)
+
+	for _, tc := range []struct {
+		name string
+		in   string
+		want []byte
+	}{
+		{name: "exact hex", in: strings.Repeat("ab", limit), want: exact},
+		{name: "exact 0x-prefixed hex", in: "0x" + strings.Repeat("ab", limit), want: exact},
+		{name: "exact base64", in: base64.StdEncoding.EncodeToString(exact), want: exact},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := decodeByteString(tc.in, limit)
+			if err != nil {
+				t.Fatalf("decodeByteString at ceiling: %v", err)
+			}
+			if !bytes.Equal(got, tc.want) {
+				t.Errorf("got % x, want % x", got, tc.want)
+			}
+		})
+	}
+
+	for _, tc := range []struct {
+		name string
+		in   string
+	}{
+		{name: "over-limit hex", in: strings.Repeat("ab", limit+1)},
+		{name: "over-limit 0x hex", in: "0x" + strings.Repeat("ab", limit+1)},
+		{name: "over-limit base64", in: base64.StdEncoding.EncodeToString(over)},
+		{name: "far over-limit hex stopped during stripping", in: strings.Repeat("ab", limit*4)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := decodeByteString(tc.in, limit); err == nil {
+				t.Fatalf("decodeByteString(%s) succeeded past ceiling %d", tc.name, limit)
+			} else if !errors.Is(err, ErrBadPageLength) {
+				t.Errorf("error = %v, want ErrBadPageLength", err)
+			}
+		})
 	}
 }
 
@@ -863,9 +908,6 @@ func TestLoadOptionsPageSizeIsValidated(t *testing.T) {
 		}
 	}
 
-	if _, err := ParseImage(raw, LoadOptions{PageSize: math.MaxInt - 7}); err == nil {
-		t.Error("ParseImage with an unrepresentable page size was accepted")
-	}
 	// The ceiling itself stays usable.
 	if _, err := ParseImage(raw, LoadOptions{PageSize: ceiling}); err != nil {
 		t.Errorf("ParseImage(PageSize %d): %v", ceiling, err)

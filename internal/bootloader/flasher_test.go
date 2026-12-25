@@ -1354,3 +1354,38 @@ func TestConnectFailureStaysUnwrappable(t *testing.T) {
 		t.Errorf("Error() = %q, want %q", got, want)
 	}
 }
+
+type setAltFake struct {
+	setErr     error
+	releaseErr error
+	released   bool
+}
+
+func (f *setAltFake) SetInterface(int, int) error { return f.setErr }
+func (f *setAltFake) ReleaseInterface(int) error {
+	f.released = true
+	return f.releaseErr
+}
+
+// If SetInterface fails on a non-zero alternate setting, claim's rollback must
+// join any ReleaseInterface error (including usbfs.ErrDriverNotRebound) onto
+// the returned error rather than discarding it.
+func TestSetAltFailureJoinsReleaseError(t *testing.T) {
+	rebindErr := fmt.Errorf("rebind failed: %w", usbfs.ErrDriverNotRebound)
+	fake := &setAltFake{setErr: errors.New("set alt failed"), releaseErr: rebindErr}
+	iface := usbfs.Interface{Number: 2, Alt: 1}
+
+	err := setAltOrRelease(fake, iface, "/dev/bus/usb/001/007")
+	if err == nil {
+		t.Fatal("setAltOrRelease succeeded despite SetInterface error")
+	}
+	if !fake.released {
+		t.Error("ReleaseInterface was not called on SetInterface failure")
+	}
+	if !errors.Is(err, fake.setErr) {
+		t.Errorf("error %v lost the SetInterface failure", err)
+	}
+	if !errors.Is(err, usbfs.ErrDriverNotRebound) {
+		t.Errorf("error %v dropped usbfs.ErrDriverNotRebound from ReleaseInterface rollback", err)
+	}
+}

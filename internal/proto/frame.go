@@ -25,9 +25,11 @@ type Frame struct {
 	// Write reports whether FlagWrite was set in the command byte.
 	Write bool
 	// Scratchpad reports whether FlagScratchpad was set. The vendor app never
-	// sets this bit. On the one unit measured it is validate-and-discard: the
-	// write is acknowledged and echoed back but never takes effect (SPEC.md
-	// §14.4).
+	// sets this bit. On both units measured it is validate-and-discard on the
+	// tested write commands: the write is acknowledged without taking effect,
+	// with response payloads varying by command (command 18 echoes the
+	// requested value, command 19 echoes the stored value; the other 27
+	// commands are uncharacterised -- SPEC.md §14.4).
 	Scratchpad bool
 	// Payload is the frame body, excluding the two preamble bytes.
 	Payload []byte
@@ -49,8 +51,10 @@ type Frame struct {
 //
 // The write flag marks the frame as carrying a value to be stored. The
 // scratchpad flag is exposed for completeness but is never set by the vendor
-// application, and on the one unit measured it makes a write validate and then
-// discard -- acknowledged, echoed back, never committed (SPEC.md §14.4). It is
+// application, and on both units measured it makes tested writes validate and
+// then discard -- acknowledged, never committed, with response payloads varying
+// by command (command 18 echoes the requested value, command 19 echoes the
+// stored value; other commands are uncharacterised -- SPEC.md §14.4). It is
 // therefore a trap outside a deliberate raw/experimental path, where a
 // successful-looking response means the value was not stored.
 //

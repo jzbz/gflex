@@ -14,8 +14,8 @@
 // rest of the system. Close therefore always releases the interface so the
 // kernel driver rebinds; see (*transport).Close.
 //
-// Unlike the gousb-based design sketched in SPEC.md §12 this package needs no
-// cgo: it is built on internal/usbfs, which drives the USBDEVFS ioctls directly.
+// Built on internal/usbfs rather than cgo/gousb (SPEC.md §4.2, §12): it drives
+// the USBDEVFS ioctls directly and ships in the same pure-Go static binary.
 package usbmidi
 
 import "fmt"

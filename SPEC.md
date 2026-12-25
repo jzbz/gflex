@@ -1428,8 +1428,10 @@ here rather than quietly dropped:
 Packaging: `CGO_ENABLED=0` static binaries for amd64/arm64. The udev rule is embedded in the binary
 and `gflex install-udev` writes it to `/etc/udev/rules.d/70-gflex.rules`, which is the correct
 location for a manual install; a distro package should ship the same file under
-`/usr/lib/udev/rules.d/` instead, so that a local edit still wins. No release tooling
-(goreleaser/nfpm, deb/rpm/apk) exists yet — `go build` is the only supported route today. The
+`/usr/lib/udev/rules.d/` instead, so that a local edit still wins. Automated release builds
+(`.github/workflows/release.yml`), a Nix flake (`flake.nix`), an AUR `PKGBUILD`
+(`packaging/aur/PKGBUILD`), and a Homebrew formula (`packaging/homebrew/gflex.rb`) are shipped in
+the repository; deb/rpm/apk packaging (e.g. goreleaser/nfpm) does not exist yet. The
 `EBUSY` → `--transport usb` escape route is documented in the README, along with its cost (§4.2) and
 with the browser-holds-the-node case (§4.1) that a PipeWire/JACK-only message would misdiagnose.
 
@@ -1585,12 +1587,13 @@ library does not mention them, and the probe advice still stands, nothing attach
 | 17 | What are the four fixed bytes of the LED colour payload? | **ANSWERED on hardware, 2026-09-01** — see below. | — |
 | 18 | Which bit of a Fixed PDO is which, for bits 24-29? | VENDOR-LIB names six flags in an order that does not match the published USB-PD field layout (§9.4). Two sources, one of them demonstrably wrong about two *other* fields in the same word, and no third. | Scan a charger whose capabilities are known independently — one whose dual-role and unconstrained-power behaviour is documented — and compare both readings of its 5 V object. A second charger of a different class settles it. |
 
-**Question 17 is answered.** Unit `58b4f621`, firmware `APP.05.00.00`, 2026-09-01, nothing attached
-to the X-Connector: roughly twenty frames varying one byte at a time. The payload is a counted list
-of colour records, `[inert, count, {colour, 2}…, 0]`, and the vendor's five bytes are its one-record
-case; the name FLASH_LED_SEQUENCE_ADVANCED is literal. The full layout, the marker byte that must
-read exactly 2, the RAM-only latching and the one-shot playback are in §6.2. Every stored setting was
-byte-identical before and after.
+**Question 17 — investigation log (see retraction below).** Unit `58b4f621`, firmware `APP.05.00.00`,
+2026-09-01, nothing attached to the X-Connector: roughly twenty frames varying one byte at a time.
+The initial write-up concluded the payload was a counted list of colour records,
+`[inert, count, {colour, 2}…, 0]`, with one-shot playback and the vendor's five bytes as its
+one-record case; **the follow-up runs below retracted that multi-colour model** (only the
+five-byte single-colour form and out-of-range-dark behaviour below held, and the multi-colour layout
+is recorded as **unresolved** in §6.2). Every stored setting was byte-identical before and after.
 
 Out-of-range colours were chased down in the same session: **anything above 7 turns the LED off**
 (8, 9, 11, 16, 32 and 33, each from a distinct prior). Not a mask, not a suppression bit.

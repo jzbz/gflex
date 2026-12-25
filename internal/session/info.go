@@ -21,13 +21,12 @@ import (
 // includeUnused additionally reads chip UUID, hardware id, manufacturing date,
 // the authorisation lock, both tolerance terms, the ADC calibration pair and
 // the voltage measurement. The vendor application never issues *any* of those
-// commands (SPEC.md §6, "Used" column), but the firmware answers them: bring-up
-// recorded the three identity strings, the authorisation lock, both ADC terms
-// and the measurement, and read the sag tolerance as 0 on a factory unit
-// (SPEC.md §14 and its corrections block; only the nominal tolerance has no
-// recorded reading). That is one unit and one firmware revision, so each read
-// stays best-effort: a failure leaves the corresponding field nil instead of
-// failing the whole call, and a nil field means "not read", never "zero".
+// commands (SPEC.md §6, "Used" column), but the firmware answers them: all
+// nine optional reads answered across three APP.05.00.00 units measured so far
+// (SPEC.md §14, unit 86383db3 answering all nine on 2026-09-11). That is still
+// one firmware revision, so each read stays best-effort: a failure leaves the
+// corresponding field nil instead of failing the whole call, and a nil field
+// means "not read", never "zero".
 //
 // Best-effort stops where no further read could succeed either. A cancelled
 // context or any other failure PermanentErr names ends the call with an error
@@ -215,9 +214,9 @@ func (s *Session) Info(ctx context.Context, includeUnused bool) (*proto.DeviceIn
 	// tolerated; every one of them failing is not a firmware's preference about
 	// nine unrelated commands. The cost is a unit that genuinely declines all
 	// nine: `info --all` now fails for it rather than printing the core set and
-	// nine blanks. Nothing recorded behaves that way -- bring-up answered eight
-	// of the nine on the one unit there is (SPEC.md §14) -- and plain `info`,
-	// which never issues them, is unaffected either way.
+	// nine blanks. Nothing recorded behaves that way -- all nine optional reads
+	// answered on hardware (SPEC.md §14, three APP.05.00.00 units) -- and plain
+	// `info`, which never issues them, is unaffected either way.
 	if failed == len(optional) {
 		return nil, fmt.Errorf("read device info: none of the %d optional reads got through, so the report was abandoned rather than empty: %w", len(optional), firstErr)
 	}

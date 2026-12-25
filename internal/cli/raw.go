@@ -23,12 +23,12 @@ func newRawCommand(app *App) *cobra.Command {
 			"  gflex raw 0x04 0x92 0x2E 0xE0    write 12000 mV\n\n" +
 			"Separators are ignored, so \"0208\", \"02 08\" and \"02:08\" are the same frame.\n\n" +
 			"This is the escape hatch for the parts of the protocol nobody has characterised:\n" +
-			"the four reserved codes, the two LED commands, the encrypt challenge and the host\n" +
-			"mode flag (SPEC.md §14.5-§14.7). It also reaches the scratchpad flag, which the\n" +
-			"vendor app never sets and which one unit measured as validate-and-discard: the\n" +
-			"write is acknowledged and echoed back but never committed, so it looks like a\n" +
-			"success and stores nothing (SPEC.md §14.4). Anything beyond a plain documented\n" +
-			"read is confirmed first.\n\n" +
+			"the four reserved codes, command 14, multi-colour command 13 payloads, the encrypt\n" +
+			"challenge and the host mode flag (SPEC.md §6.2, §14.5-§14.7, §14.17). It also\n" +
+			"reaches the scratchpad flag, which the vendor app never sets and which two units\n" +
+			"measured as validate-and-discard on tested commands: the write is acknowledged\n" +
+			"without taking effect, with response payloads varying by command (SPEC.md §14.4).\n" +
+			"Anything beyond a plain documented read is confirmed first.\n\n" +
 			"There is no error response anywhere in this protocol: a frame the device does not\n" +
 			"like produces silence, which arrives as a timeout.",
 		Args: cobra.MinimumNArgs(1),
@@ -105,13 +105,17 @@ func newRawCommand(app *App) *cobra.Command {
 						"over %d (SPEC.md §3.3); expect nothing to happen", len(raw), proto.MaxFrameLen)
 				}
 
+				check := parsed
+				check.Payload = raw[proto.PreambleLen:]
+				decision := checkRawBytes(raw, check)
+
 				if app.DryRun {
-					if err := app.applyDryRun(f, CheckRawFrame(parsed)); err != nil {
+					if err := app.applyDryRun(f, decision); err != nil {
 						return err
 					}
 					return app.dryRun(f, raw)
 				}
-				if err := app.apply(ctx, f, CheckRawFrame(parsed)); err != nil {
+				if err := app.apply(ctx, f, decision); err != nil {
 					return err
 				}
 
@@ -121,7 +125,7 @@ func newRawCommand(app *App) *cobra.Command {
 				}
 				defer c.Close()
 
-				f.KV("sent", "sent", proto.Hex(raw), fmt.Sprintf("%s   %s", proto.Hex(raw), describeFrame(parsed)))
+				f.KV("sent", "sent", proto.Hex(raw), fmt.Sprintf("%s   %s", proto.Hex(raw), describeFrame(check)))
 
 				if noACK {
 					// The one command that genuinely has no response is the
@@ -156,17 +160,39 @@ func emitRawResponse(f Formatter, resp proto.Frame) {
 	payloadHex := proto.Hex(resp.Payload)
 	f.KV("payload", "payload", payloadHex, payloadDisplay(resp.Payload, payloadHex))
 	f.KV("payload_len", "payload length", len(resp.Payload), fmt.Sprintf("%d", len(resp.Payload)))
-	// The one unit measured CLEARS both flag bits on the way back: `tx 04 92 13
-	// 88` came home as `rx 04 12 13 88` (SPEC.md §14.13), which is why masking
-	// the received command byte is required rather than merely defensive. A set
-	// bit here therefore contradicts that measurement -- a different unit, a
-	// different firmware -- and is worth saying out loud. The vendor client
-	// masks before any comparison and so could never have seen it either way.
+	// Both units measured CLEAR both flag bits on the way back: `tx 04 92 13
+	// 88` came home as `rx 04 12 13 88` and `tx 04 93 13 88` as `rx 04 13 13
+	// 88` (SPEC.md §14.13), which is why masking the received command byte is
+	// required rather than merely defensive. A set bit here therefore
+	// contradicts those measurements -- a different unit, a different firmware
+	// -- and is worth saying out loud. The vendor client masks before any
+	// comparison and so could never have seen it either way.
 	if resp.Write || resp.Scratchpad {
 		f.Note("")
-		f.Note("The device echoed a flag bit in the command byte. The one unit measured cleared")
+		f.Note("The device echoed a flag bit in the command byte. Both units measured cleared")
 		f.Note("both bits, so this contradicts SPEC.md §14.13 and is worth recording.")
 	}
+}
+
+// checkRawBytes evaluates CheckRawFrame against all bytes that will actually be
+// transmitted on the wire.
+//
+// proto.Parse slices Payload to raw[2:declared] whenever 2 <= declared <=
+// len(raw). On an --any-length --no-ack frame whose length byte is shorter than
+// len(raw) (e.g. `02 12 bb 80`), passing parsed directly to CheckRawFrame would
+// hide the trailing bytes while SendNoACK sends raw verbatim. Any length-byte
+// mismatch also forces confirmation so malformed probes never go out silently.
+func checkRawBytes(raw []byte, check proto.Frame) Decision {
+	d := CheckRawFrame(check)
+	if check.DeclaredLen != len(raw) {
+		d.warn("the length byte is 0x%02x (%d) but %d bytes will be transmitted (--any-length)",
+			raw[0], check.DeclaredLen, len(raw))
+		d.Confirm = true
+		if d.Prompt == "" {
+			d.Prompt = fmt.Sprintf("Send %s verbatim?", check.Cmd)
+		}
+	}
+	return d
 }
 
 func payloadDisplay(p []byte, hexStr string) string {

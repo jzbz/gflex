@@ -126,7 +126,10 @@ type Device struct {
 	// teardown of a device that this package's callers drive one interface at a
 	// time -- usbmidi and the flasher each claim exactly one -- and because the
 	// racing reader knows nothing about which interface is being released anyway.
-	releasing atomic.Bool
+	// It is a counter rather than a boolean so overlapping ReleaseInterface or
+	// Close calls cannot clear the guard while another release is still between
+	// USBDEVFS_RELEASEINTERFACE and USBDEVFS_CONNECT.
+	releasing atomic.Int32
 
 	mu sync.Mutex
 	// claimed maps an interface number to what claiming it took away, which is
@@ -180,17 +183,24 @@ func (d *Device) String() string { return d.ref.String() }
 // claim, but it would not rebind the driver that was detached, so the ALSA card
 // would stay missing. See ReleaseInterface.
 func (d *Device) Close() error {
-	d.mu.Lock()
-	nums := make([]int, 0, len(d.claimed))
-	for n := range d.claimed {
-		nums = append(nums, n)
+	type claimedIface struct {
+		num int
+		st  claimState
 	}
+	// Drain d.claimed atomically so Close racing with ReleaseInterface (or a
+	// second Close) cannot release or reattach the same interface twice.
+	d.mu.Lock()
+	entries := make([]claimedIface, 0, len(d.claimed))
+	for n, st := range d.claimed {
+		entries = append(entries, claimedIface{num: n, st: st})
+	}
+	clear(d.claimed)
 	d.mu.Unlock()
-	sort.Ints(nums)
+	sort.Slice(entries, func(i, j int) bool { return entries[i].num < entries[j].num })
 
 	var firstErr error
-	for _, n := range nums {
-		if err := d.ReleaseInterface(n); err != nil && firstErr == nil {
+	for _, e := range entries {
+		if err := d.release(e.num, e.st); err != nil && firstErr == nil {
 			firstErr = err
 		}
 	}
@@ -416,21 +426,24 @@ func (d *Device) detachThenClaim(num int, hadDriver bool) error {
 // vendor-class interface -- which has no driver to lose -- cannot trip it.
 //
 // The reattach is therefore attempted whatever USBDEVFS_RELEASEINTERFACE
-// answered, and the bookkeeping entry is dropped only afterwards. A release
-// failing for any reason outside the ErrNoDevice set says nothing about whether
-// a driver is still detached, so skipping the rebind on that path would discard
-// the only record that one is owed: d.claimed is where Close looks, and the
-// entry is gone by then.
+// answered. Ownership of the bookkeeping entry is taken atomically under d.mu
+// before the ioctls run so overlapping ReleaseInterface/Close calls cannot
+// double-reattach or drop the rebind obligation.
 func (d *Device) ReleaseInterface(num int) error {
 	d.mu.Lock()
 	st := d.claimed[num]
+	delete(d.claimed, num)
 	d.mu.Unlock()
 
+	return d.release(num, st)
+}
+
+func (d *Device) release(num int, st claimState) error {
 	// Nothing new may enter the kernel between the release and the reattach: a
 	// transfer submitted there makes usbfs claim the interface back implicitly
 	// and costs the user their ALSA MIDI port. See releasing.
-	d.releasing.Store(true)
-	defer d.releasing.Store(false)
+	d.releasing.Add(1)
+	defer d.releasing.Add(-1)
 
 	relErr := d.releaseClaim(num)
 
@@ -457,13 +470,6 @@ func (d *Device) ReleaseInterface(num int) error {
 				"again (the ALSA MIDI port will stay missing until the device is replugged): %w", num, err)
 		}
 	}
-
-	// The claim is gone either way -- a second USBDEVFS_RELEASEINTERFACE from
-	// Close would answer EINVAL and mask whatever really happened -- so the
-	// entry is dropped once the reattach has had its one chance.
-	d.mu.Lock()
-	delete(d.claimed, num)
-	d.mu.Unlock()
 
 	return errors.Join(relErr, attachErr)
 }
@@ -641,7 +647,7 @@ func (d *Device) releaseClaim(num int) error {
 // failure of anything: the caller is closing the device, and the alternative is
 // re-claiming an interface that is on its way back to its kernel driver.
 func (d *Device) refuseWhileReleasing() error {
-	if d.releasing.Load() {
+	if d.releasing.Load() > 0 {
 		return fmt.Errorf("usbfs: transfer not submitted on %s: an interface is being released", d.ref.Path)
 	}
 	return nil

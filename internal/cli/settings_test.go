@@ -687,12 +687,13 @@ func TestLEDSetReportsWhatItWrote(t *testing.T) {
 
 // TestLEDColorSendsTheVendorFrame pins command 13 byte for byte.
 //
-// This is the one command whose only source is the vendor's published library
-// rather than the shipped application or a measurement (SPEC.md §14.11): the
-// colour goes in the middle byte and the four around it are sent unchanged
-// because that is what the vendor sends. A test that only checked "a write for
-// command 13 arrived" would let somebody tidy those four away, and there is no
-// read side and no hardware here to notice.
+// This command originated in the vendor's published library rather than the
+// shipped application, and its five-byte single-colour form was confirmed on
+// hardware on 2026-09-01 while multi-colour payloads remain unresolved
+// (SPEC.md §6.2, §14.17): the colour goes in the middle byte and the four
+// around it are sent unchanged because that is what the vendor sends. A test
+// that only checked "a write for command 13 arrived" would let somebody tidy
+// those four away, and there is no read side and no hardware here to notice.
 func TestLEDColorSendsTheVendorFrame(t *testing.T) {
 	dev := fake.NewTypical()
 	tr := newFakeTree(t, dev)

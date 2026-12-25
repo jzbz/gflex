@@ -18,9 +18,9 @@ func newInfoCommand(app *App) *cobra.Command {
 			"version, output voltage, current limit, user voltage limits and the LED setting.\n\n" +
 			"--all additionally issues the commands the vendor app never sends: chip UUID,\n" +
 			"hardware ID, manufacturing date, the auth lock, both tolerance terms, the ADC\n" +
-			"calibration pair and a measurement. Every one of them answered on the single unit\n" +
-			"bring-up reached (SPEC.md §14), which is one unit and not a guarantee, so failures\n" +
-			"are still tolerated and simply leave the field out.",
+			"calibration pair and a measurement. Every one of them answered on the three\n" +
+			"APP.05.00.00 units measured so far (SPEC.md §14), which is one firmware revision\n" +
+			"and not a guarantee, so failures are still tolerated and simply leave the field out.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return app.run(cmd, func(ctx context.Context, f Formatter) error {

@@ -19,7 +19,7 @@
     "frame": "0209",
     "midi": "800000 900002 900009 a00000",
     "usbmidi": "08800000 09900002 09900009 0aa00000",
-    "note": "Never issued by the vendor app, but the firmware answers it: a real unit returned a 16-byte payload (SPEC.md §14, \"Corrections this produced\"), not the 8 §6.4's table claims."
+    "note": "Never issued by the vendor app, but the firmware answers it: a real unit returned a 16-byte payload (SPEC.md §6.4, §14 \"Corrections this produced\"), not the 8 the vendor's table claims."
   },
   {
     "name": "read hardware id",

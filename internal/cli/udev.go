@@ -21,7 +21,8 @@ import (
 // as 0x800F on hardware, and the vendor's own udev rule had that value right
 // even though it appears nowhere in the vendor application (SPEC.md §14.1).
 // What §14.1 answers is application mode only; question 1 asked for both modes,
-// and the bootloader's PID is still unmeasured (§14.16 is open). A rule naming
+// and no bootloader-mode PID is recorded (§14.16 matched on VID alone without
+// recording a bootloader PID). A rule naming
 // the application PID would therefore stop granting access at exactly the
 // moment a firmware flash needs it. Matching on the VID alone also mirrors the
 // vendor app's own WebUSB filter, which names no PID at all.
@@ -107,8 +108,8 @@ func (a *App) installUdev(ctx context.Context, f Formatter, path string) error {
 				"  Re-run as:   sudo gflex install-udev\n"+
 				"  Or inspect the rule first, and place it yourself:\n"+
 				"      gflex install-udev --print | sudo tee %s\n"+
-				"      sudo udevadm control --reload-rules && sudo udevadm trigger",
-			path)
+				"      sudo udevadm control --reload-rules && %s",
+			path, udevTriggerCommand())
 	}
 
 	existing, err := os.ReadFile(path)
@@ -172,7 +173,7 @@ func (a *App) installUdev(ctx context.Context, f Formatter, path string) error {
 		f.Note("Unplug and replug the VFLEX for the new permissions to apply to it, then run:")
 	} else {
 		f.Note("udevadm did not run cleanly. Reload manually, then replug the VFLEX:")
-		f.Note("  sudo udevadm control --reload-rules && sudo udevadm trigger")
+		f.Note("  sudo udevadm control --reload-rules && %s", udevTriggerCommand())
 	}
 	f.Note("  gflex devices")
 	return nil
@@ -187,7 +188,7 @@ func (a *App) installUdev(ctx context.Context, f Formatter, path string) error {
 // landed and only the reload is missing.
 func udevadmInterrupted(f Formatter, path string, err error) error {
 	f.Diag("%s is written, but udevadm did not finish. Reload manually, then replug the VFLEX:", path)
-	f.Diag("  sudo udevadm control --reload-rules && sudo udevadm trigger")
+	f.Diag("  sudo udevadm control --reload-rules && %s", udevTriggerCommand())
 	return err
 }
 
@@ -207,6 +208,13 @@ var udevTriggerArgs = []string{
 	"trigger",
 	"--subsystem-match=usb",
 	fmt.Sprintf("--attr-match=idVendor=%04x", proto.VendorID),
+}
+
+// udevTriggerCommand renders the scoped manual trigger command from
+// udevTriggerArgs so every printed recovery instruction matches what
+// install-udev executes itself.
+func udevTriggerCommand() string {
+	return "sudo udevadm " + strings.Join(udevTriggerArgs, " ")
 }
 
 // writeRuleFile installs the embedded rule at path.

@@ -492,3 +492,24 @@ func TestOpenDoesNotWaitOutAMissingNode(t *testing.T) {
 		t.Errorf("a missing node took %s to report", elapsed)
 	}
 }
+
+// TestHasVendorPortIgnoresNameOnlyMatches pins devicePresent's vendor-ID
+// invariant: an untraced/virtual port whose name happens to contain "vflex"
+// sets IsVFlex=true in rawmidi.Discover, so checking IsVFlex would let a
+// loopback port keep confirmJump or scan --no-prompt from seeing a real VFLEX
+// disconnect.
+func TestHasVendorPortIgnoresNameOnlyMatches(t *testing.T) {
+	nameOnly := []rawmidi.PortInfo{
+		{Path: "/dev/snd/midiC2D0", Name: "virtual vflex loopback", IsVFlex: true, VendorID: 0},
+		{Path: "/dev/snd/midiC3D0", Name: "Other USB Synth", IsVFlex: false, VendorID: 0x1234},
+	}
+	if hasVendorPort(nameOnly) {
+		t.Error("hasVendorPort returned true with only a name-matched (VendorID 0) port")
+	}
+	confirmed := append(nameOnly, rawmidi.PortInfo{
+		Path: "/dev/snd/midiC1D0", Name: "Werewolf VFLEX", IsVFlex: true, VendorID: proto.VendorID,
+	})
+	if !hasVendorPort(confirmed) {
+		t.Error("hasVendorPort returned false when a VID-confirmed VFLEX was present")
+	}
+}

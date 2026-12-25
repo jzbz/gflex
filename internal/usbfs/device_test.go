@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unsafe"
@@ -753,4 +755,98 @@ func TestIoctlErrorOpStrings(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestOverlappingReleasesKeepGuardAndReattachOnce guards the concurrency
+// contract of Device across overlapping ReleaseInterface and Close calls:
+//
+//  1. releasing is a reference count, so an earlier ReleaseInterface returning
+//     cannot clear the guard while a second release is still between
+//     USBDEVFS_RELEASEINTERFACE and USBDEVFS_CONNECT;
+//  2. claim ownership is taken atomically under d.mu, so overlapping calls for
+//     the same interface issue USBDEVFS_CONNECT at most once.
+func TestOverlappingReleasesKeepGuardAndReattachOnce(t *testing.T) {
+	t.Run("releasing stays active across overlapping releases", func(t *testing.T) {
+		inIface1 := make(chan struct{})
+		finishIface1 := make(chan struct{})
+
+		d := &Device{ref: DeviceRef{Path: "/dev/bus/usb/001/007"}, claimed: map[int]claimState{
+			1: {detached: true},
+			2: {detached: true},
+		}}
+		d.ioctlFn = func(req uintptr, arg unsafe.Pointer, _ bool) (int, error) {
+			c := decodeIoctl(req, arg)
+			if c.req == ioctlReleaseInterface && c.iface == 1 {
+				close(inIface1)
+				<-finishIface1
+			}
+			return 0, nil
+		}
+
+		var wg sync.WaitGroup
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if err := d.ReleaseInterface(1); err != nil {
+				t.Errorf("ReleaseInterface(1): %v", err)
+			}
+		}()
+
+		<-inIface1
+		// Release interface 2 and let it return completely while interface 1 is
+		// still paused inside its release-to-reattach window.
+		if err := d.ReleaseInterface(2); err != nil {
+			t.Fatalf("ReleaseInterface(2): %v", err)
+		}
+		if _, err := d.Transfer(context.Background(), 0x81, make([]byte, 4), time.Millisecond); err == nil {
+			t.Error("Transfer was allowed after ReleaseInterface(2) returned while ReleaseInterface(1) was still in flight")
+		}
+		close(finishIface1)
+		wg.Wait()
+	})
+
+	t.Run("concurrent ReleaseInterface and Close reattach once", func(t *testing.T) {
+		var connects atomic.Int32
+		entered := make(chan struct{})
+		proceed := make(chan struct{})
+
+		f, err := os.Open(os.DevNull)
+		if err != nil {
+			t.Fatal(err)
+		}
+		d := &Device{f: f, ref: DeviceRef{Path: "/dev/bus/usb/001/007"}, claimed: map[int]claimState{
+			1: {detached: true},
+		}}
+		d.ioctlFn = func(req uintptr, arg unsafe.Pointer, _ bool) (int, error) {
+			c := decodeIoctl(req, arg)
+			if c.req == ioctlReleaseInterface && c.iface == 1 {
+				close(entered)
+				<-proceed
+			}
+			if c.req == ioctlIoctl && c.inner == ioctlConnect && c.iface == 1 {
+				connects.Add(1)
+			}
+			return 0, nil
+		}
+
+		var wg sync.WaitGroup
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_ = d.ReleaseInterface(1)
+		}()
+
+		<-entered
+		// Close runs while ReleaseInterface(1) is mid-flight; d.claimed[1] was
+		// already taken atomically, so Close must not re-release or reattach it.
+		if err := d.Close(); err != nil {
+			t.Errorf("Close: %v", err)
+		}
+		close(proceed)
+		wg.Wait()
+
+		if got := connects.Load(); got != 1 {
+			t.Errorf("USBDEVFS_CONNECT issued %d times for interface 1, want 1", got)
+		}
+	})
 }

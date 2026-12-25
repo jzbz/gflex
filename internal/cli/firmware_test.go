@@ -2327,3 +2327,90 @@ func TestFirmwareFetchRefusesNonPositiveTimeout(t *testing.T) {
 		})
 	}
 }
+
+// TestFlashRefusesUnusableAppSerialBeforeJumping guards phase 1 of runFlash:
+// a local-file flash must not jump a unit into the bootloader when its
+// application-mode serial is empty or shorter than 4 characters. Otherwise an
+// empty appSerial enters phase 2 with expectSerial=="" and adopts whichever
+// bootloader unit opens first, and a 1-3 character serial strands the unit in
+// the bootloader only for Flasher.Serial to reject it.
+func TestFlashRefusesUnusableAppSerialBeforeJumping(t *testing.T) {
+	imgPath := filepath.Join(t.TempDir(), "fw.json")
+	if err := os.WriteFile(imgPath, []byte(`{"app_version":"5.1.0","crc":48,"app_bin":["0001020304050607"]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		name    string
+		payload []byte
+	}{
+		{name: "empty serial", payload: []byte{}},
+		{name: "too short serial", payload: []byte("ab")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dev := fake.NewTypical()
+			dev.SetResponse(proto.CmdSerialNumber, tc.payload)
+			tr := newFakeTree(t, dev)
+
+			blOpened := false
+			savedConnect := connectBootloader
+			connectBootloader = func(context.Context, bootloader.ConnectOptions) (*usbfs.Device, usbfs.Interface, error) {
+				blOpened = true
+				return nil, usbfs.Interface{}, errors.New("should not open bootloader")
+			}
+			t.Cleanup(func() { connectBootloader = savedConnect })
+
+			err := tr.run(t, "firmware", "flash", imgPath, "--yes")
+			if err == nil {
+				t.Fatal("runFlash accepted an unusable application-mode serial")
+			}
+			if code := ExitCode(err); code != ExitFailure {
+				t.Errorf("ExitCode = %d, want ExitFailure (%d): %v", code, ExitFailure, err)
+			}
+			if tr.sent(t, proto.CmdJumpAppToBootloader) {
+				t.Errorf("CMD_JUMP_APP_TO_BOOTLOADER was sent despite unusable serial; frames: %v", cmdNames(dev.Sent()))
+			}
+			if blOpened {
+				t.Error("connectBootloader was called despite unusable application-mode serial")
+			}
+		})
+	}
+}
+
+// TestFetchRefusesUnusableSerial aligns `firmware fetch` with `firmware flash
+// --fetch`: a serial shorter than proto.SerialUsable's 4-character minimum is
+// refused locally before opening a WebSocket to the vendor service.
+func TestFetchRefusesUnusableSerial(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		payload []byte
+	}{
+		{name: "empty serial", payload: []byte{}},
+		{name: "too short serial", payload: []byte("ab")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dev := fake.NewTypical()
+			dev.SetResponse(proto.CmdSerialNumber, tc.payload)
+			tr := newFakeTree(t, dev)
+
+			fetched := false
+			savedFetch := fetchFirmware
+			fetchFirmware = func(context.Context, string, string, time.Duration) (*bootloader.Firmware, error) {
+				fetched = true
+				return nil, errors.New("should not contact vendor service")
+			}
+			t.Cleanup(func() { fetchFirmware = savedFetch })
+
+			err := tr.run(t, "firmware", "fetch")
+			if err == nil {
+				t.Fatal("`firmware fetch` accepted an unusable serial")
+			}
+			if code := ExitCode(err); code != ExitFailure {
+				t.Errorf("ExitCode = %d, want ExitFailure (%d): %v", code, ExitFailure, err)
+			}
+			if fetched {
+				t.Error("fetchFirmware was called despite unusable serial")
+			}
+		})
+	}
+}

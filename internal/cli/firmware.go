@@ -187,13 +187,17 @@ func newFirmwareFetchCommand(app *App) *cobra.Command {
 				if err != nil {
 					return err
 				}
+				if !proto.SerialUsable(serial) {
+					return codedf(ExitFailure, "cannot fetch firmware: the serial number read back as %q", serial)
+				}
 				f.KV("serial_num", "serial", serial, serial)
 				if raw {
 					// The unparsed path exists because the parsed one can fail
 					// on a payload that is perfectly fine -- it is the vendor's
-					// shape, not ours, and SPEC.md §10.3 describes it from a
-					// single observation. When it does, the bytes are the only
-					// thing that makes the difference diagnosable.
+					// shape, not ours, and SPEC.md §10.3 records observed
+					// fetches rather than a versioned contract. When it does,
+					// the bytes are the only thing that makes the difference
+					// diagnosable.
 					msg, err := bootloader.FetchRaw(ctx, wsURL, serial, timeout)
 					if err != nil {
 						return fetchError(wsURL, serial, timeout, err)
@@ -635,6 +639,11 @@ func (a *App) runFlash(ctx context.Context, f Formatter, o flashOpts) error {
 			c.Close()
 			return fmt.Errorf("reading the serial number: %w", err)
 		}
+		if !proto.SerialUsable(appSerial) {
+			c.Close()
+			return codedf(ExitFailure, "cannot identify the unit before jumping to the bootloader: "+
+				"the serial number read back as %q", appSerial)
+		}
 		f.Diag("device serial %s", appSerial)
 
 		// The version running *before* the flash, read here because this is the
@@ -704,24 +713,25 @@ func (a *App) runFlash(ctx context.Context, f Formatter, o flashOpts) error {
 	// end instead means one release point covering every early return between
 	// here and the end of phase 5.
 	//
-	// That last step is reasoning about how usbfs behaves rather than something
-	// measured -- SPEC.md §14.16 (bootloader re-enumeration) is still open --
-	// so if a flash is ever seen to stall in phase 4 waiting for the unit to
-	// come back, moving the release to just after runUpdate is the first thing
-	// to try. Device.Close is not idempotent (it re-closes the *os.File), so
-	// that change needs a once-guard rather than a second bare call.
+	// That last step was confirmed on one unit in SPEC.md §14.16 (unit
+	// 58b4f621 re-enumerated and completed phase 5 cleanly), though not across
+	// other firmware revisions or USB controllers -- so if a flash is ever seen
+	// to stall in phase 4 waiting for the unit to come back, moving the release
+	// to just after runUpdate is the first thing to try. Device.Close is not
+	// idempotent (it re-closes the *os.File), so that change needs a once-guard
+	// rather than a second bare call.
 	defer dev.Close()
 
 	expectSerial := appSerial
 	if expectSerial == "" {
-		// No identity yet: --recover skipped application mode entirely, and a
-		// unit that answered the serial read with an empty payload leaves us
-		// here too. Either way it has to come from the bootloader, because an
-		// update given no expected serial enforces no match at all, and
-		// flashing a unit that was never identified is precisely what the
-		// serial invariant exists to prevent (SPEC.md §10.1). This one read is
-		// the only bootloader traffic issued from here; the update re-reads the
-		// serial and enforces the match before a single page is written.
+		// No identity yet: --recover skipped application mode entirely (phase 1
+		// refuses unusable application-mode serials before jumping). It has to
+		// come from the bootloader, because an update given no expected serial
+		// enforces no match at all, and flashing a unit that was never
+		// identified is precisely what the serial invariant exists to prevent
+		// (SPEC.md §10.1). This one read is the only bootloader traffic issued
+		// from here; the update re-reads the serial and enforces the match
+		// before a single page is written.
 		blSerial, serr := bootloader.NewFlasher(dev, iface).Serial(ctx)
 		if serr != nil {
 			// The state goes in the message as well as through the helper: a

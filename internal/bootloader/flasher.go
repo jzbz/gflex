@@ -437,9 +437,9 @@ func (f *Flasher) Verify(ctx context.Context) (crc uint8, err error) {
 		}
 		// Both forms of CMD_BOOTLOADER_VERIFY mask to the same command code, so
 		// an acknowledgement of the *write* form — a bare [0x02, 0x82], no CRC
-		// byte — satisfies awaitACK's match. Whether a real unit answers the
-		// write form at all is unmeasured (SPEC.md §14.16: no unit has been put
-		// into its bootloader), so one that does must not be able to spend an
+		// byte — satisfies awaitACK's match. SPEC.md §14.16 ran an end-to-end
+		// flash and verified CRC 0x30 without recording whether the write form
+		// itself emits an ACK, so one that does must not be able to spend an
 		// attempt on it: keep listening inside the same round, where the CRC
 		// frame the read form was sent for is still to come. Only a round that
 		// ends without one moves on.
@@ -522,8 +522,9 @@ const (
 	// class-specific request addressed to an interface.
 	reqTypeClassInterfaceOut uint8 = 0x21
 	// reqSetControlLineState is the CDC request the vendor client issues after
-	// claiming. Whether the device cares is unknown (SPEC.md §14.16), so it is
-	// sent best-effort and any error is ignored, exactly as the vendor does.
+	// claiming. SPEC.md §14.16 confirmed it was not required on unit 58b4f621;
+	// it remains best-effort with errors ignored for parity with the vendor
+	// client on other revisions.
 	reqSetControlLineState uint8 = 0x22
 )
 
@@ -686,9 +687,9 @@ func claim(ctx context.Context, ref usbfs.DeviceRef) (*usbfs.Device, usbfs.Inter
 	// refuse it after.
 	//
 	// A device that genuinely is unconfigured has no interfaces to claim at all,
-	// and the failure that produces says nothing about why -- which is precisely
-	// the hard-to-diagnose case here, since the VFLEX's descriptors have never
-	// been dumped (SPEC.md §14.3).
+	// and the failure that produces says nothing about why -- SPEC.md §14.3
+	// dumped the application-mode descriptors, while bootloader-mode descriptors
+	// and other revisions remain unrecorded, so checking first stays defensive.
 	//
 	// ErrConfigUnknown is non-fatal: it means nothing could be read and so
 	// nothing was written, leaving the device exactly as every earlier version
@@ -732,20 +733,38 @@ func claim(ctx context.Context, ref usbfs.DeviceRef) (*usbfs.Device, usbfs.Inter
 		return nil, usbfs.Interface{}, fmt.Errorf("bootloader: claiming interface %d on %s: %w",
 			iface.Number, ref.Path, err)
 	}
-	if iface.Alt != 0 {
-		if err := dev.SetInterface(iface.Number, iface.Alt); err != nil {
-			dev.ReleaseInterface(iface.Number)
-			dev.Close()
-			return nil, usbfs.Interface{}, fmt.Errorf("bootloader: selecting alt %d of interface %d on %s: %w",
-				iface.Alt, iface.Number, ref.Path, err)
-		}
+	if err := setAltOrRelease(dev, iface, ref.Path); err != nil {
+		dev.Close()
+		return nil, usbfs.Interface{}, err
 	}
 	// Best effort, error deliberately ignored: the vendor client issues this
-	// CDC SET_CONTROL_LINE_STATE on a vendor-class interface that may well not
-	// implement it, and proceeds regardless (SPEC.md §10.1, §14.16).
+	// CDC SET_CONTROL_LINE_STATE on a vendor-class interface (not required on
+	// unit 58b4f621 in SPEC.md §14.16) and proceeds regardless (SPEC.md §10.1).
 	_, _ = dev.Control(ctx, reqTypeClassInterfaceOut, reqSetControlLineState,
 		1, uint16(iface.Number), nil, controlTimeout)
 	return dev, iface, nil
+}
+
+type altSetter interface {
+	SetInterface(num, alt int) error
+	ReleaseInterface(num int) error
+}
+
+func setAltOrRelease(dev altSetter, iface usbfs.Interface, path string) error {
+	if iface.Alt == 0 {
+		return nil
+	}
+	err := dev.SetInterface(iface.Number, iface.Alt)
+	if err == nil {
+		return nil
+	}
+	setErr := fmt.Errorf("bootloader: selecting alt %d of interface %d on %s: %w",
+		iface.Alt, iface.Number, path, err)
+	if rerr := dev.ReleaseInterface(iface.Number); rerr != nil {
+		return errors.Join(setErr, fmt.Errorf("bootloader: releasing interface %d on %s: %w",
+			iface.Number, path, rerr))
+	}
+	return setErr
 }
 
 // InApplicationMode reports whether cfg belongs to a unit that is running its
